@@ -93,6 +93,46 @@ The bulk add functionality allows you to add multiple comics efficiently:
 - Incomplete entries (missing any field) will be skipped during submission
 - You can remove the last comic entry if you added too many fields
 
+### JSON Import Example
+
+You can also paste JSON into the `Add JSON` screen in the web UI.
+
+Example JSON array:
+
+```json
+[
+  {
+    "title": "Saga",
+    "volume": "1",
+    "writer": "Brian K. Vaughan",
+    "artist": "Fiona Staples"
+  },
+  {
+    "title": "Saga",
+    "volume": "2",
+    "writer": "Brian K. Vaughan",
+    "artist": "Fiona Staples"
+  }
+]
+```
+
+Object wrapper format is also accepted:
+
+```json
+{
+  "comics": [
+    {
+      "title": "Hellboy",
+      "volume": "1",
+      "writer": "Mike Mignola",
+      "artist": "Mike Mignola"
+    }
+  ]
+}
+```
+
+Each comic entry must include `title`, `volume`, `writer`, and `artist`.
+
 ### API Endpoints
 
 The application also provides REST API endpoints:

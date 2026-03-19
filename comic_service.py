@@ -148,6 +148,42 @@ class ComicService:
             self.save_to_csv()  # Auto-export to CSV
         
         return added_comics
+
+    def add_comics_from_json_payload(self, payload: str) -> List[Comic]:
+        """Add comics from a JSON payload string."""
+        try:
+            parsed_payload = json.loads(payload)
+        except json.JSONDecodeError as e:
+            raise ValueError(f"Invalid JSON payload: {e.msg}") from e
+
+        if isinstance(parsed_payload, dict):
+            if 'comics' not in parsed_payload:
+                raise ValueError("JSON object payloads must include a 'comics' array.")
+            comics_data = parsed_payload['comics']
+        elif isinstance(parsed_payload, list):
+            comics_data = parsed_payload
+        else:
+            raise ValueError("JSON payload must be an array of comics or an object with a 'comics' array.")
+
+        if not isinstance(comics_data, list) or not comics_data:
+            raise ValueError("JSON payload must include at least one comic entry.")
+
+        normalized_comics = []
+        for index, comic_data in enumerate(comics_data, start=1):
+            if not isinstance(comic_data, dict):
+                raise ValueError(f"Comic #{index} must be a JSON object.")
+
+            normalized_comics.append({
+                'title': str(comic_data.get('title', '')).strip(),
+                'volume': str(comic_data.get('volume', '')).strip(),
+                'writer': str(comic_data.get('writer', '')).strip(),
+                'artist': str(comic_data.get('artist', '')).strip(),
+            })
+
+        if not any(all(comic.values()) for comic in normalized_comics):
+            raise ValueError("JSON payload must include at least one complete comic entry.")
+
+        return self.add_multiple_comics(normalized_comics)
     
     def get_all_comics(self) -> List[Comic]:
         """Get all comics"""

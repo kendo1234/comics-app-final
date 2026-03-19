@@ -126,6 +126,30 @@ def add_multiple_comics():
     
     return render_template('add_multiple_comics.html')
 
+@app.route('/add-json', methods=['GET', 'POST'])
+def add_json_comics():
+    """Add comics from a pasted JSON payload"""
+    if request.method == 'POST':
+        payload = request.form.get('json_payload', '').strip()
+
+        if not payload:
+            flash('JSON payload is required!', 'error')
+            return render_template('add_json_comics.html')
+
+        try:
+            added_comics = comic_service.add_comics_from_json_payload(payload)
+
+            if added_comics:
+                flash(f'Successfully added {len(added_comics)} comics from JSON!', 'success')
+                return redirect(url_for('index'))
+            else:
+                flash('No comics were added. Please check your JSON entries.', 'error')
+        except ValueError as e:
+            flash(str(e), 'error')
+            return render_template('add_json_comics.html')
+
+    return render_template('add_json_comics.html')
+
 @app.route('/edit/<int:comic_id>', methods=['GET', 'POST'])
 def edit_comic(comic_id):
     """Edit an existing comic"""

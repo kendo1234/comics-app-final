@@ -1,0 +1,83 @@
+{% extends "base.html" %} {% block title %}Add Comics via JSON - Comic
+Collection Manager{% endblock %} {% block content %}
+<div class="card">
+  <div class="add-tabs">
+    <a href="{{ url_for('add_multiple_comics') }}" class="tab-link"
+      >Manual Entry</a
+    >
+    <a href="{{ url_for('add_json_comics') }}" class="tab-link active"
+      >JSON Import</a
+    >
+  </div>
+
+  <h2>Add Comics via JSON</h2>
+  <p>
+    Paste a JSON array of comics, or a JSON object containing a
+    <code>comics</code> array. Imported comics go through the normal app flow
+    and are written back to the CSV dataset.
+  </p>
+
+  <form method="POST">
+    <div class="form-group">
+      <label for="json_payload">JSON payload:</label>
+      <textarea
+        id="json_payload"
+        name="json_payload"
+        rows="18"
+        spellcheck="false"
+        style="width: 100%; font-family: monospace"
+        placeholder='[
+  {
+    "title": "Saga",
+    "volume": "1",
+    "writer": "Brian K. Vaughan",
+    "artist": "Fiona Staples"
+  },
+  {
+    "title": "Saga",
+    "volume": "2",
+    "writer": "Brian K. Vaughan",
+    "artist": "Fiona Staples"
+  }
+]'
+      >{{ request.form.get('json_payload', '') }}</textarea>
+    </div>
+
+    <p>
+      <strong>Required fields per comic:</strong> <code>title</code>,
+      <code>volume</code>, <code>writer</code>, <code>artist</code>
+    </p>
+
+    <div style="display: flex; gap: 1rem; margin-top: 2rem">
+      <button type="submit" class="btn btn-success">Import JSON</button>
+      <a href="{{ url_for('index') }}" class="btn" style="background: #95a5a6"
+        >Cancel</a
+      >
+    </div>
+  </form>
+</div>
+
+<style>
+  .add-tabs {
+    display: flex;
+    gap: 0.75rem;
+    margin-bottom: 1.5rem;
+    flex-wrap: wrap;
+  }
+
+  .tab-link {
+    display: inline-block;
+    padding: 0.6rem 1rem;
+    border-radius: 999px;
+    text-decoration: none;
+    background: #e8eef3;
+    color: #34495e;
+    font-weight: 600;
+  }
+
+  .tab-link.active {
+    background: #34495e;
+    color: white;
+  }
+</style>
+{% endblock %}

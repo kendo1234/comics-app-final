@@ -268,6 +268,52 @@ class TestComicService:
         assert len(service.comics) == 0
         assert service.next_id == 1
 
+    def test_add_comics_from_json_payload_list(self, service):
+        """Test adding comics from a JSON array payload"""
+        payload = json.dumps([
+            {'title': 'Saga', 'volume': '1', 'writer': 'Brian K. Vaughan', 'artist': 'Fiona Staples'},
+            {'title': 'Saga', 'volume': '2', 'writer': 'Brian K. Vaughan', 'artist': 'Fiona Staples'}
+        ])
+
+        added_comics = service.add_comics_from_json_payload(payload)
+
+        assert len(added_comics) == 2
+        assert len(service.comics) == 2
+        assert service.comics[0].title == 'Saga'
+        assert service.comics[1].volume == '2'
+
+    def test_add_comics_from_json_payload_object_wrapper(self, service):
+        """Test adding comics from an object wrapper"""
+        payload = json.dumps({
+            'comics': [
+                {'title': 'Hellboy', 'volume': '1', 'writer': 'Mike Mignola', 'artist': 'Mike Mignola'}
+            ]
+        })
+
+        added_comics = service.add_comics_from_json_payload(payload)
+
+        assert len(added_comics) == 1
+        assert service.comics[0].title == 'Hellboy'
+
+    def test_add_comics_from_json_payload_invalid_json(self, service):
+        """Test invalid JSON payload handling"""
+        with pytest.raises(ValueError, match='Invalid JSON payload'):
+            service.add_comics_from_json_payload('{')
+
+    def test_add_comics_from_json_payload_missing_comics_key(self, service):
+        """Test missing comics key in object payload"""
+        payload = json.dumps({'items': []})
+
+        with pytest.raises(ValueError, match="must include a 'comics' array"):
+            service.add_comics_from_json_payload(payload)
+
+    def test_add_comics_from_json_payload_invalid_entry(self, service):
+        """Test rejection of non-object array entries"""
+        payload = json.dumps(['bad entry'])
+
+        with pytest.raises(ValueError, match='Comic #1 must be a JSON object'):
+            service.add_comics_from_json_payload(payload)
+
     def test_duplicate_detection_add_comic(self, service):
         """Test duplicate detection when adding a single comic"""
         # Add first comic

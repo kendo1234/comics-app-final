@@ -1,6 +1,13 @@
 {% extends "base.html" %} {% block title %}Add Multiple Comics - Comic
 Collection Manager{% endblock %} {% block content %}
 <div class="card">
+  <div class="add-tabs">
+    <a href="{{ url_for('add_multiple_comics') }}" class="tab-link active"
+      >Manual Entry</a
+    >
+    <a href="{{ url_for('add_json_comics') }}" class="tab-link">JSON Import</a>
+  </div>
+
   <h2>Add Multiple Comics</h2>
   <p>
     Fill in the details for multiple comics below. You can add as many as you
@@ -189,6 +196,28 @@ Collection Manager{% endblock %} {% block content %}
 </script>
 
 <style>
+  .add-tabs {
+    display: flex;
+    gap: 0.75rem;
+    margin-bottom: 1.5rem;
+    flex-wrap: wrap;
+  }
+
+  .tab-link {
+    display: inline-block;
+    padding: 0.6rem 1rem;
+    border-radius: 999px;
+    text-decoration: none;
+    background: #e8eef3;
+    color: #34495e;
+    font-weight: 600;
+  }
+
+  .tab-link.active {
+    background: #34495e;
+    color: white;
+  }
+
   .comic-entry {
     margin-bottom: 1rem;
   }
