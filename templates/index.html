@@ -7,13 +7,16 @@
   >
     <div class="form-group" style="flex: 1; margin-bottom: 0">
       <label for="search">Search Comics:</label>
-      <input
-        type="search"
-        id="search"
-        name="q"
-        placeholder="Search by title, writer, or artist..."
-        value="{{ search_query or '' }}"
-      />
+      <div class="search-suggestions-container">
+        <input
+          type="search"
+          id="search"
+          name="q"
+          placeholder="Search by title, writer, or artist..."
+          value="{{ search_query or '' }}"
+        />
+        <ul id="suggestions" class="search-suggestions hidden"></ul>
+      </div>
     </div>
     <div style="align-self: end">
       <button type="submit" class="btn">Search</button>

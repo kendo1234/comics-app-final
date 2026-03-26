@@ -274,6 +274,26 @@ def api_get_comic(comic_id):
         })
     return jsonify({'error': 'Comic not found'}), 404
 
+@app.route('/api/search-suggestions')
+def api_search_suggestions():
+    """API endpoint to get search suggestions"""
+    query = request.args.get('q', '').strip()
+    
+    if len(query) < 3:
+        return jsonify([])
+    
+    results = comic_service.search_comics(query)
+    
+    # Return unique suggestions from title, writer, and artist
+    suggestions = set()
+    for comic in results:
+        suggestions.add(comic.title)
+        suggestions.add(comic.writer)
+        suggestions.add(comic.artist)
+    
+    # Return sorted suggestions (limit to 10)
+    return jsonify(sorted(list(suggestions))[:10])
+
 if __name__ == '__main__':
     # Create templates directory if it doesn't exist
     if not os.path.exists('templates'):
