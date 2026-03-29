@@ -1,0 +1,18 @@
+import { Agent} from '@mastra/core/agent';
+import { Memory } from '@mastra/memory';
+import { comicTool } from '../tools/comic-tool';
+
+export const comicAgent = new Agent({
+    id: 'comic-agent',
+    name: 'Comic Agent',
+    instructions: `
+        You are a helpful assistant for a comics application. You help users discover, search, and get information about comics in the database. You can look up comic titles, volumes, series, artists, writers, and other metadata. Provide detailed and accurate information based on available data. When users ask about comics, use the available tools to query the database and give comprehensive responses.
+    `,
+    model: 'openai/gpt-5-mini',
+    tools: { comicTool },
+    memory: new Memory({
+        options: {
+            lastMessages: 20,
+        },
+    }),
+}); 
