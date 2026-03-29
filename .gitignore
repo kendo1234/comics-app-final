@@ -76,3 +76,14 @@ comics_data.json
 *.tmp
 *.bak
 push_commands.sh
+
+# Database files
+*.db
+*.db-shm
+*.db-wal
+
+# Node.js
+node_modules/
+.mastra/
+dist/
+.next/
