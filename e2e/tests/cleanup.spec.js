@@ -1,5 +1,8 @@
 import { test, expect } from '../fixtures/test.js';
 import fs from 'fs';
+import path from 'path';
+
+const tempDataFile = path.resolve(process.cwd(), '.tmp', 'comics_data.json');
 
 test.describe('Comics App - Cleanup', () => {
   test('should clean up all test comics from database', async ({ indexPage }) => {
@@ -11,15 +14,14 @@ test.describe('Comics App - Cleanup', () => {
     const uiDeleted = await indexPage.cleanupTestComics();
     
     try {
-      const dataFile = '/Users/kendo/Desktop/dev_stuff/ComicsApp/comics_data.json';
-      const data = JSON.parse(fs.readFileSync(dataFile, 'utf-8'));
+      const data = JSON.parse(fs.readFileSync(tempDataFile, 'utf-8'));
       const initialCount = data.length;
       
       const filtered = data.filter(comic => !comic.title.toLowerCase().includes('test'));
       const fileDeleted = initialCount - filtered.length;
       
       if (fileDeleted > 0) {
-        fs.writeFileSync(dataFile, JSON.stringify(filtered, null, 2));
+        fs.writeFileSync(tempDataFile, JSON.stringify(filtered, null, 2));
         console.log(`  Direct file cleanup: Deleted ${fileDeleted} test comic(s)`);
       }
       

@@ -6,7 +6,10 @@ app = Flask(__name__)
 app.secret_key = 'your-secret-key-here'
 
 # Initialize the comic service
-comic_service = ComicService()
+comic_service = ComicService(
+    csv_file=os.environ.get('COMICS_CSV_FILE', 'Comics.csv'),
+    json_file=os.environ.get('COMICS_JSON_FILE', 'comics_data.json')
+)
 
 @app.route('/')
 def index():
@@ -299,4 +302,4 @@ if __name__ == '__main__':
     if not os.path.exists('templates'):
         os.makedirs('templates')
     
-    app.run(debug=True, host='0.0.0.0', port=5001)
+    app.run(debug=True, host='0.0.0.0', port=int(os.environ.get('PORT', '5001')))
