@@ -1,6 +1,7 @@
 import { test as base, expect } from '@playwright/test';
 import { IndexPage } from '../pages/IndexPage.js';
 import { AddComicPage } from '../pages/AddComicPage.js';
+import { AddJsonPage } from '../pages/AddJsonPage.js';
 import { EditComicPage } from '../pages/EditComicPage.js';
 
 export const test = base.extend({
@@ -17,6 +18,11 @@ export const test = base.extend({
   editComicPage: async ({ page }, use) => {
     const editComicPage = new EditComicPage(page);
     await use(editComicPage);
+  },
+
+  addJsonPage: async ({ page }, use) => {
+    const addJsonPage = new AddJsonPage(page);
+    await use(addJsonPage);
   },
 });
 
