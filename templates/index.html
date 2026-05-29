@@ -15,6 +15,7 @@
           placeholder="Search by title, writer, or artist..."
           value="{{ search_query or '' }}"
         />
+        <input type="hidden" name="view" value="{{ view_mode }}" />
         <ul id="suggestions" class="search-suggestions hidden"></ul>
       </div>
     </div>
@@ -51,7 +52,8 @@
                       q=search_query if search_query else none,
                       sort='title', 
                       order='desc' if current_sort == 'title' and current_order == 'asc' else 'asc',
-                      page=1) }}"
+                      page=1,
+                      view=view_mode) }}"
     class="btn {{ 'btn-active' if current_sort == 'title' else '' }}"
   >
     Title {% if current_sort == 'title' %} {{ '↓' if current_order == 'desc'
@@ -64,7 +66,8 @@
                       q=search_query if search_query else none,
                       sort='writer', 
                       order='desc' if current_sort == 'writer' and current_order == 'asc' else 'asc',
-                      page=1) }}"
+                      page=1,
+                      view=view_mode) }}"
     class="btn {{ 'btn-active' if current_sort == 'writer' else '' }}"
   >
     Writer {% if current_sort == 'writer' %} {{ '↓' if current_order == 'desc'
@@ -77,7 +80,8 @@
                       q=search_query if search_query else none,
                       sort='artist', 
                       order='desc' if current_sort == 'artist' and current_order == 'asc' else 'asc',
-                      page=1) }}"
+                      page=1,
+                      view=view_mode) }}"
     class="btn {{ 'btn-active' if current_sort == 'artist' else '' }}"
   >
     Artist {% if current_sort == 'artist' %} {{ '↓' if current_order == 'desc'
@@ -90,7 +94,8 @@
                       q=search_query if search_query else none,
                       sort='volume', 
                       order='desc' if current_sort == 'volume' and current_order == 'asc' else 'asc',
-                      page=1) }}"
+                      page=1,
+                      view=view_mode) }}"
     class="btn {{ 'btn-active' if current_sort == 'volume' else '' }}"
   >
     Volume {% if current_sort == 'volume' %} {{ '↓' if current_order == 'desc'
@@ -101,12 +106,36 @@
   <a
     href="{{ url_for('index' if not search_query else 'search', 
                       q=search_query if search_query else none,
-                      page=1) }}"
+                      page=1,
+                      view=view_mode) }}"
     class="btn btn-neutral"
     style="margin-left: 0.5rem"
   >
     Clear Sort
   </a>
+
+  <span class="view-toggle">
+    <a
+      href="{{ url_for('index' if not search_query else 'search',
+                        q=search_query if search_query else none,
+                        sort=sort_by if sort_by else none,
+                        order=sort_order if sort_order else none,
+                        page=page,
+                        view='grid') }}"
+      class="btn {{ 'btn-active' if view_mode == 'grid' else 'btn-neutral' }}"
+      >Grid</a
+    >
+    <a
+      href="{{ url_for('index' if not search_query else 'search',
+                        q=search_query if search_query else none,
+                        sort=sort_by if sort_by else none,
+                        order=sort_order if sort_order else none,
+                        page=page,
+                        view='list') }}"
+      class="btn {{ 'btn-active' if view_mode == 'list' else 'btn-neutral' }}"
+      >List</a
+    >
+  </span>
 </div>
 
 {% if search_query %}
@@ -115,14 +144,72 @@
 <h2>All Comics ({{ total_comics }} total)</h2>
 {% endif %}
 
+{% if view_mode == 'grid' and comics %}
+<div class="bulk-image-bar">
+  <button type="button" class="btn btn-warning" id="bulkImageSearch">
+    Bulk Find Missing Images
+  </button>
+  <span class="text-muted" id="bulkImageStatus"></span>
+</div>
+{% endif %}
+
 <!-- Pagination Info -->
 {% if total_pages > 1 %}
 <div class="text-muted" style="margin: 1rem 0; text-align: center">
   Showing {{ ((page - 1) * per_page + 1) }} - {{ (page * per_page if page *
   per_page < total_comics else total_comics) }} of {{ total_comics }} comics
   (Page {{ page }} of {{ total_pages }})
+  </div>
+{% endif %}
+
+{% if comics and view_mode == 'grid' %}
+<div class="comic-grid" data-image-grid>
+  {% for comic in comics %}
+  {% set image = image_metadata.get(comic.id) %}
+  <article class="comic-tile" id="comic-tile-{{ comic.id }}" data-comic-id="{{ comic.id }}">
+    <div class="comic-cover-wrap">
+      {% if image and image.thumbnail_url %}
+      <img
+        class="comic-cover"
+        src="{{ image.thumbnail_url }}"
+        alt="Cover thumbnail for {{ comic.title }}"
+        loading="lazy"
+      />
+      {% else %}
+      <div class="comic-cover comic-cover-fallback">
+        <span>{{ comic.title[:2]|upper }}</span>
+      </div>
+      {% endif %}
+    </div>
+    <div class="comic-tile-body">
+      <h3>{{ comic.title }}</h3>
+      <p class="text-muted">Volume {{ comic.volume }}</p>
+      <p>{{ comic.writer }} / {{ comic.artist }}</p>
+      {% if image and image.attribution_label %}
+      <p class="comic-attribution">
+        Image: {% if image.provider_item_url %}<a href="{{ image.provider_item_url }}" target="_blank" rel="noopener">{{ image.attribution_label }}</a>{% else %}{{ image.attribution_label }}{% endif %}
+      </p>
+      {% else %}
+      <p class="comic-attribution text-muted">No image selected</p>
+      {% endif %}
+      <p class="image-status text-muted" data-status-for="{{ comic.id }}"></p>
+    </div>
+    <div class="tile-actions">
+      <button type="button" class="btn btn-warning" data-find-image="{{ comic.id }}">Find Image</button>
+      <button type="button" class="btn btn-neutral" data-manual-image="{{ comic.id }}">Manual URL</button>
+      <button type="button" class="btn btn-neutral" data-remove-image="{{ comic.id }}">Remove Image</button>
+      <a href="{{ url_for('edit_comic', comic_id=comic.id) }}" class="btn">Edit</a>
+      <a
+        href="{{ url_for('delete_comic', comic_id=comic.id) }}"
+        class="btn btn-danger"
+        onclick="return confirm('Are you sure you want to delete this comic?');"
+        >Delete</a
+      >
+    </div>
+  </article>
+  {% endfor %}
 </div>
-{% endif %} {% if comics %}
+{% elif comics %}
 <table>
   <thead>
     <tr>
@@ -185,7 +272,8 @@
                         q=search_query if search_query else none,
                         sort=sort_by if sort_by else none,
                         order=sort_order if sort_order else none,
-                        page=prev_page) }}"
+                        page=prev_page,
+                        view=view_mode) }}"
     class="btn"
   >
     ← Previous
@@ -204,7 +292,8 @@
                         q=search_query if search_query else none,
                         sort=sort_by if sort_by else none,
                         order=sort_order if sort_order else none,
-                        page=1) }}"
+                        page=1,
+                        view=view_mode) }}"
     class="btn"
     style="margin: 0 0.25rem"
     >1</a
@@ -222,7 +311,8 @@
                           q=search_query if search_query else none,
                           sort=sort_by if sort_by else none,
                           order=sort_order if sort_order else none,
-                          page=page_num) }}"
+                          page=page_num,
+                          view=view_mode) }}"
     class="btn"
     style="margin: 0 0.25rem"
     >{{ page_num }}</a
@@ -236,7 +326,8 @@
                         q=search_query if search_query else none,
                         sort=sort_by if sort_by else none,
                         order=sort_order if sort_order else none,
-                        page=total_pages) }}"
+                        page=total_pages,
+                        view=view_mode) }}"
     class="btn"
     style="margin: 0 0.25rem"
     >{{ total_pages }}</a
@@ -250,7 +341,8 @@
                         q=search_query if search_query else none,
                         sort=sort_by if sort_by else none,
                         order=sort_order if sort_order else none,
-                        page=next_page) }}"
+                        page=next_page,
+                        view=view_mode) }}"
     class="btn"
   >
     Next →
@@ -271,4 +363,148 @@
     >Add Multiple Comics</a
   >
 </div>
+
+<script>
+  (function () {
+    const grid = document.querySelector("[data-image-grid]");
+    const bulkButton = document.getElementById("bulkImageSearch");
+    const bulkStatus = document.getElementById("bulkImageStatus");
+
+    if (!grid) return;
+
+    function setStatus(comicId, message, isError) {
+      const status = document.querySelector(`[data-status-for="${comicId}"]`);
+      if (!status) return;
+      status.textContent = message || "";
+      status.classList.toggle("status-error", Boolean(isError));
+    }
+
+    function getTile(comicId) {
+      return document.getElementById(`comic-tile-${comicId}`);
+    }
+
+    function updateTileImage(comicId, metadata) {
+      const tile = getTile(comicId);
+      if (!tile) return;
+      const wrap = tile.querySelector(".comic-cover-wrap");
+      const attribution = tile.querySelector(".comic-attribution");
+      const title = tile.querySelector("h3").textContent;
+
+      if (metadata.thumbnail_url) {
+        wrap.innerHTML = `<img class="comic-cover" src="${metadata.thumbnail_url}" alt="Cover thumbnail for ${escapeHtml(title)}" loading="lazy" />`;
+      } else {
+        wrap.innerHTML = `<div class="comic-cover comic-cover-fallback"><span>${escapeHtml(title.slice(0, 2).toUpperCase())}</span></div>`;
+      }
+
+      if (metadata.attribution_label) {
+        const label = escapeHtml(metadata.attribution_label);
+        attribution.classList.remove("text-muted");
+        attribution.innerHTML = metadata.provider_item_url
+          ? `Image: <a href="${metadata.provider_item_url}" target="_blank" rel="noopener">${label}</a>`
+          : `Image: ${label}`;
+      } else {
+        attribution.classList.add("text-muted");
+        attribution.textContent = "No image selected";
+      }
+    }
+
+    function escapeHtml(value) {
+      return String(value).replace(/[&<>"']/g, (char) => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        "\"": "&quot;",
+        "'": "&#039;",
+      })[char]);
+    }
+
+    async function fetchJson(url, options) {
+      const response = await fetch(url, options);
+      const payload = await response.json();
+      if (!response.ok) {
+        throw new Error(payload.error || "Request failed.");
+      }
+      return payload;
+    }
+
+    grid.addEventListener("click", async (event) => {
+      const findButton = event.target.closest("[data-find-image]");
+      const manualButton = event.target.closest("[data-manual-image]");
+      const removeButton = event.target.closest("[data-remove-image]");
+
+      if (findButton) {
+        const comicId = findButton.dataset.findImage;
+        try {
+          setStatus(comicId, "Finding first Comic Vine image...", false);
+          const payload = await fetchJson(`/api/comics/${comicId}/image/candidates`, { method: "POST" });
+          if (payload.thumbnail_url) {
+            updateTileImage(comicId, payload);
+            setStatus(comicId, "Image selected.", false);
+          } else {
+            setStatus(comicId, "No image found.", false);
+          }
+        } catch (error) {
+          setStatus(comicId, error.message, true);
+        }
+      }
+
+      if (manualButton) {
+        const comicId = manualButton.dataset.manualImage;
+        const imageUrl = window.prompt("Paste an image URL for this comic:");
+        if (!imageUrl) return;
+        try {
+          setStatus(comicId, "Saving manual image...", false);
+          const metadata = await fetchJson(`/api/comics/${comicId}/image/manual`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ image_url: imageUrl }),
+          });
+          updateTileImage(comicId, metadata);
+          setStatus(comicId, "Manual image saved.", false);
+        } catch (error) {
+          setStatus(comicId, error.message, true);
+        }
+      }
+
+      if (removeButton) {
+        const comicId = removeButton.dataset.removeImage;
+        if (!window.confirm("Remove the selected image for this comic?")) return;
+        try {
+          const metadata = await fetchJson(`/api/comics/${comicId}/image`, { method: "DELETE" });
+          updateTileImage(comicId, metadata);
+          setStatus(comicId, "Image removed.", false);
+        } catch (error) {
+          setStatus(comicId, error.message, true);
+        }
+      }
+    });
+
+    if (bulkButton) {
+      bulkButton.addEventListener("click", async () => {
+        if (!window.confirm("Find missing images for all comics? This can take a while and may use Comic Vine API quota.")) {
+          return;
+        }
+
+        bulkButton.disabled = true;
+        bulkStatus.textContent = "Running bulk image search...";
+
+        try {
+          const payload = await fetchJson("/api/comics/images/bulk-search", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ skip_existing: true }),
+          });
+          const summary = payload.summary;
+          bulkStatus.textContent = `Selected ${summary.selected}, skipped ${summary.skipped}, no image ${summary.no_image}, failed ${summary.failed}. Refreshing...`;
+          window.setTimeout(() => window.location.reload(), 900);
+        } catch (error) {
+          bulkStatus.textContent = error.message;
+          bulkStatus.classList.add("status-error");
+          bulkButton.disabled = false;
+        }
+      });
+    }
+
+  })();
+</script>
 {% endblock %}

@@ -1,6 +1,30 @@
 from flask import Flask, render_template, request, jsonify, redirect, url_for, flash
 from comic_service import ComicService, Comic
+from comic_image_service import ComicImageService
 import os
+
+
+def load_local_env(filename='.env'):
+    """Load simple KEY=VALUE pairs from a local .env file without overriding env vars."""
+    if not os.path.exists(filename):
+        return
+
+    try:
+        with open(filename, 'r') as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith('#') or '=' not in line:
+                    continue
+                key, value = line.split('=', 1)
+                key = key.strip()
+                value = value.strip().strip('"').strip("'")
+                if key and key not in os.environ:
+                    os.environ[key] = value
+    except Exception as e:
+        print(f"Error loading .env file: {e}")
+
+
+load_local_env()
 
 app = Flask(__name__)
 app.secret_key = 'your-secret-key-here'
@@ -11,51 +35,77 @@ comic_service = ComicService(
     json_file=os.environ.get('COMICS_JSON_FILE', 'comics_data.json')
 )
 
+comic_image_service = ComicImageService(
+    metadata_file=os.environ.get('COMIC_IMAGES_JSON_FILE', 'comic_images.json'),
+    cache_dir=os.environ.get('COMIC_IMAGE_CACHE_DIR', 'static/comic_thumbnails'),
+    comic_vine_api_key=os.environ.get('COMICVINE_API_KEY', ''),
+    provider_enabled=os.environ.get('COMIC_IMAGE_PROVIDER_ENABLED', 'true').lower() != 'false',
+    timeout=int(os.environ.get('COMIC_IMAGE_TIMEOUT', '8'))
+)
+
+
+def sort_comics(comics, sort_by, sort_order):
+    reverse = sort_order == 'desc'
+    if sort_by == 'title':
+        comics.sort(key=lambda x: x.title.lower(), reverse=reverse)
+    elif sort_by == 'writer':
+        comics.sort(key=lambda x: x.writer.lower(), reverse=reverse)
+    elif sort_by == 'artist':
+        comics.sort(key=lambda x: x.artist.lower(), reverse=reverse)
+    elif sort_by == 'volume':
+        comics.sort(key=lambda x: int(x.volume) if x.volume.isdigit() else 0, reverse=reverse)
+    return comics
+
+
+def render_comic_collection(comics, sort_by, sort_order, page, search_query=None, view_mode='grid'):
+    per_page = 50
+    sort_comics(comics, sort_by, sort_order)
+
+    total_comics = len(comics)
+    total_pages = (total_comics + per_page - 1) // per_page
+    if total_pages and page > total_pages:
+        page = total_pages
+    if page < 1:
+        page = 1
+
+    start_idx = (page - 1) * per_page
+    end_idx = start_idx + per_page
+    paginated_comics = comics[start_idx:end_idx]
+    image_metadata = comic_image_service.get_metadata_map([comic.id for comic in paginated_comics])
+
+    return render_template(
+        'index.html',
+        comics=paginated_comics,
+        image_metadata=image_metadata,
+        search_query=search_query,
+        sort_by=sort_by,
+        sort_order=sort_order,
+        view_mode=view_mode,
+        page=page,
+        total_pages=total_pages,
+        total_comics=total_comics,
+        has_prev=page > 1,
+        has_next=page < total_pages,
+        prev_page=page - 1 if page > 1 else None,
+        next_page=page + 1 if page < total_pages else None,
+        per_page=per_page
+    )
+
+
+def comic_not_found_response():
+    return jsonify({'error': 'Comic not found'}), 404
+
+
 @app.route('/')
 def index():
     """Main page showing all comics"""
     sort_by = request.args.get('sort', 'title')  # Default sort by title
     sort_order = request.args.get('order', 'asc')  # Default ascending order
     page = int(request.args.get('page', 1))  # Default to page 1
-    per_page = 50  # Comics per page
+    view_mode = request.args.get('view', 'grid')
     
     comics = comic_service.get_all_comics()
-    
-    # Sort comics based on the selected field
-    if sort_by == 'title':
-        comics.sort(key=lambda x: x.title.lower(), reverse=(sort_order == 'desc'))
-    elif sort_by == 'writer':
-        comics.sort(key=lambda x: x.writer.lower(), reverse=(sort_order == 'desc'))
-    elif sort_by == 'artist':
-        comics.sort(key=lambda x: x.artist.lower(), reverse=(sort_order == 'desc'))
-    elif sort_by == 'volume':
-        comics.sort(key=lambda x: int(x.volume) if x.volume.isdigit() else 0, reverse=(sort_order == 'desc'))
-    
-    # Calculate pagination
-    total_comics = len(comics)
-    total_pages = (total_comics + per_page - 1) // per_page  # Ceiling division
-    start_idx = (page - 1) * per_page
-    end_idx = start_idx + per_page
-    paginated_comics = comics[start_idx:end_idx]
-    
-    # Calculate pagination info
-    has_prev = page > 1
-    has_next = page < total_pages
-    prev_page = page - 1 if has_prev else None
-    next_page = page + 1 if has_next else None
-    
-    return render_template('index.html', 
-                         comics=paginated_comics,
-                         sort_by=sort_by, 
-                         sort_order=sort_order,
-                         page=page,
-                         total_pages=total_pages,
-                         total_comics=total_comics,
-                         has_prev=has_prev,
-                         has_next=has_next,
-                         prev_page=prev_page,
-                         next_page=next_page,
-                         per_page=per_page)
+    return render_comic_collection(comics, sort_by, sort_order, page, view_mode=view_mode)
 
 @app.route('/add', methods=['GET', 'POST'])
 def add_comic():
@@ -206,47 +256,11 @@ def search():
     sort_by = request.args.get('sort', 'title')  # Default sort by title
     sort_order = request.args.get('order', 'asc')  # Default ascending order
     page = int(request.args.get('page', 1))  # Default to page 1
-    per_page = 50  # Comics per page
+    view_mode = request.args.get('view', 'grid')
     
     if query:
         comics = comic_service.search_comics(query)
-        
-        # Sort search results based on the selected field
-        if sort_by == 'title':
-            comics.sort(key=lambda x: x.title.lower(), reverse=(sort_order == 'desc'))
-        elif sort_by == 'writer':
-            comics.sort(key=lambda x: x.writer.lower(), reverse=(sort_order == 'desc'))
-        elif sort_by == 'artist':
-            comics.sort(key=lambda x: x.artist.lower(), reverse=(sort_order == 'desc'))
-        elif sort_by == 'volume':
-            comics.sort(key=lambda x: int(x.volume) if x.volume.isdigit() else 0, reverse=(sort_order == 'desc'))
-        
-        # Calculate pagination
-        total_comics = len(comics)
-        total_pages = (total_comics + per_page - 1) // per_page  # Ceiling division
-        start_idx = (page - 1) * per_page
-        end_idx = start_idx + per_page
-        paginated_comics = comics[start_idx:end_idx]
-        
-        # Calculate pagination info
-        has_prev = page > 1
-        has_next = page < total_pages
-        prev_page = page - 1 if has_prev else None
-        next_page = page + 1 if has_next else None
-        
-        return render_template('index.html', 
-                             comics=paginated_comics,
-                             search_query=query, 
-                             sort_by=sort_by, 
-                             sort_order=sort_order,
-                             page=page,
-                             total_pages=total_pages,
-                             total_comics=total_comics,
-                             has_prev=has_prev,
-                             has_next=has_next,
-                             prev_page=prev_page,
-                             next_page=next_page,
-                             per_page=per_page)
+        return render_comic_collection(comics, sort_by, sort_order, page, search_query=query, view_mode=view_mode)
     else:
         return redirect(url_for('index'))
 
@@ -277,6 +291,93 @@ def api_get_comic(comic_id):
         })
     return jsonify({'error': 'Comic not found'}), 404
 
+
+@app.route('/api/comics/<int:comic_id>/image')
+def api_get_comic_image(comic_id):
+    """API endpoint to get image metadata for a comic"""
+    if not comic_service.get_comic_by_id(comic_id):
+        return comic_not_found_response()
+
+    metadata = comic_image_service.get_metadata(comic_id)
+    if not metadata:
+        return jsonify({
+            'comic_id': comic_id,
+            'image_status': 'none',
+            'thumbnail_url': '',
+            'cached_thumbnail_url': '',
+            'provider_thumbnail_url': ''
+        })
+    return jsonify(comic_image_service.to_public_dict(metadata))
+
+
+@app.route('/api/comics/<int:comic_id>/image/candidates', methods=['POST'])
+def api_get_comic_image_candidates(comic_id):
+    """API endpoint to lookup and select the first image candidate for a comic"""
+    comic = comic_service.get_comic_by_id(comic_id)
+    if not comic:
+        return comic_not_found_response()
+
+    try:
+        metadata = comic_image_service.lookup_and_select_first(comic)
+        if not metadata:
+            return jsonify({
+                'comic_id': comic_id,
+                'image_status': 'no-image',
+                'thumbnail_url': '',
+                'cached_thumbnail_url': '',
+                'provider_thumbnail_url': ''
+            })
+        return jsonify(comic_image_service.to_public_dict(metadata))
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
+
+
+@app.route('/api/comics/<int:comic_id>/image/select', methods=['POST'])
+def api_select_comic_image(comic_id):
+    """API endpoint to select an image candidate for a comic"""
+    if not comic_service.get_comic_by_id(comic_id):
+        return comic_not_found_response()
+
+    try:
+        payload = request.get_json(silent=True) or {}
+        metadata = comic_image_service.select_candidate(comic_id, payload)
+        return jsonify(comic_image_service.to_public_dict(metadata))
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
+
+
+@app.route('/api/comics/<int:comic_id>/image/manual', methods=['POST'])
+def api_replace_comic_image_manual(comic_id):
+    """API endpoint to replace a comic image with a manual URL"""
+    if not comic_service.get_comic_by_id(comic_id):
+        return comic_not_found_response()
+
+    try:
+        payload = request.get_json(silent=True) or {}
+        metadata = comic_image_service.replace_with_manual_url(comic_id, payload.get('image_url', ''))
+        return jsonify(comic_image_service.to_public_dict(metadata))
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
+
+
+@app.route('/api/comics/<int:comic_id>/image', methods=['DELETE'])
+def api_remove_comic_image(comic_id):
+    """API endpoint to remove selected image metadata from a comic"""
+    if not comic_service.get_comic_by_id(comic_id):
+        return comic_not_found_response()
+
+    return jsonify(comic_image_service.remove_image(comic_id))
+
+
+@app.route('/api/comics/images/bulk-search', methods=['POST'])
+def api_bulk_search_comic_images():
+    """API endpoint to run manual bulk image lookup across existing comics"""
+    payload = request.get_json(silent=True) or {}
+    skip_existing = payload.get('skip_existing', True)
+    comics = comic_service.get_all_comics()
+    results = comic_image_service.bulk_lookup_and_select(comics, skip_existing=skip_existing)
+    return jsonify(results)
+
 @app.route('/api/search-suggestions')
 def api_search_suggestions():
     """API endpoint to get search suggestions"""
@@ -296,6 +397,20 @@ def api_search_suggestions():
     
     # Return sorted suggestions (limit to 10)
     return jsonify(sorted(list(suggestions))[:10])
+
+
+def as_candidate_dict(candidate):
+    return {
+        'provider': candidate.provider,
+        'provider_item_id': candidate.provider_item_id,
+        'title': candidate.title,
+        'creators': candidate.creators,
+        'source_image_url': candidate.source_image_url,
+        'thumbnail_url': candidate.thumbnail_url,
+        'provider_item_url': candidate.provider_item_url,
+        'attribution_label': candidate.attribution_label,
+        'cache_permission': candidate.cache_permission,
+    }
 
 if __name__ == '__main__':
     # Create templates directory if it doesn't exist

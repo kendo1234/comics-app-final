@@ -8,6 +8,7 @@ A Python web application for managing your comic book collection with Excel inte
 - **Bulk Add Comics**: Add multiple comics at once through an intuitive interface
 - **CSV Integration**: Import from and export to CSV files
 - **Search Functionality**: Search comics by title, writer, or artist
+- **Image Tile Grid**: Browse comics as thumbnail tiles with Comic Vine image lookup
 - **Web Interface**: Clean, responsive web UI built with Flask
 - **Local Storage**: Data persistence using JSON and CSV files
 - **RESTful API**: JSON API endpoints for potential integrations
@@ -18,9 +19,11 @@ A Python web application for managing your comic book collection with Excel inte
 ComicsApp/
 ├── app.py                 # Flask web application
 ├── comic_service.py       # Core service layer with business logic
+├── comic_image_service.py # Comic image lookup and metadata service
 ├── test_comic_service.py  # Unit tests for the service layer
 ├── Comics.csv            # Original CSV file with existing comics
 ├── comics_data.json      # JSON storage for new/modified comics
+├── comic_images.json      # JSON storage for selected image metadata
 ├── templates/            # HTML templates
 │   ├── base.html         # Base template with common layout
 │   ├── index.html        # Main page showing all comics
@@ -41,6 +44,12 @@ ComicsApp/
 
 3. **Verify your Comics.csv file is in the project directory**
 
+4. **Configure Comic Vine image lookup:**
+
+   ```bash
+   export COMICVINE_API_KEY="your-comic-vine-api-key"
+   ```
+
 ## Usage
 
 ### Running the Web Application
@@ -60,6 +69,7 @@ ComicsApp/
 3. **Use the web interface to:**
    - View all comics in your collection
    - Search for specific comics
+   - Find, select, replace, or remove comic thumbnail images
    - Add new comics to your collection
    - Add multiple comics at once using the bulk add feature
    - Edit existing comic information
@@ -68,8 +78,11 @@ ComicsApp/
 
 ### Web Interface Features
 
-- **Home Page**: Displays all comics in a searchable table
+- **Home Page**: Displays all comics in a searchable image grid with a list-view toggle
 - **Search**: Real-time search by title, writer, or artist
+- **Image Lookup**: Fetch and select the first available cover thumbnail from Comic Vine
+- **Bulk Image Lookup**: Manually run Comic Vine lookup for comics that do not already have images
+- **Manual Image URL**: Replace a comic thumbnail with a manually supplied image URL
 - **Add Comic**: Form to add new comics with validation
 - **Add Multiple Comics**: Bulk add interface with dynamic form fields
 - **Edit Comic**: Modify existing comic information
@@ -139,6 +152,12 @@ The application also provides REST API endpoints:
 
 - `GET /api/comics` - Get all comics as JSON
 - `GET /api/comics/<id>` - Get a specific comic by ID
+- `GET /api/comics/<id>/image` - Get image metadata for a comic
+- `POST /api/comics/<id>/image/candidates` - Fetch and select the first available Comic Vine image
+- `POST /api/comics/<id>/image/select` - Select an explicit image candidate payload
+- `POST /api/comics/<id>/image/manual` - Replace the image with a manual URL
+- `DELETE /api/comics/<id>/image` - Remove selected image metadata
+- `POST /api/comics/images/bulk-search` - Manually run image lookup for existing comics missing images
 
 ## Data Storage
 
@@ -146,7 +165,13 @@ The application uses a hybrid storage approach:
 
 1. **CSV File (Comics.csv)**: Your original comic data is preserved
 2. **JSON File (comics_data.json)**: New additions and modifications are stored here
-3. **Export Function**: Combines both sources into a single CSV file
+3. **Image Metadata File (comic_images.json)**: Selected thumbnail metadata is stored separately from comic records
+4. **Thumbnail Cache (static/comic_thumbnails/)**: Manually supplied image URLs are cached locally
+5. **Export Function**: Combines comic sources into a single CSV file
+
+Comic Vine images are stored as provider-hosted thumbnail URLs with Comic Vine attribution rather than downloaded by default. Manual image URLs are cached locally.
+
+Single-comic and bulk image lookup choose the first available Comic Vine candidate automatically. Bulk image lookup is a manual web action. It does not run during application startup. By default, it skips comics that already have selected image metadata.
 
 ## Testing
 
@@ -155,7 +180,7 @@ The application uses a hybrid storage approach:
 Execute the test suite to verify functionality:
 
 ```bash
-python3 -m pytest test_comic_service.py -v
+python3 -m pytest test_comic_service.py test_comic_image_service.py test_image_api.py -v
 ```
 
 ### Test Coverage
@@ -166,6 +191,7 @@ The test suite covers:
 - Service initialization with various data sources
 - CRUD operations (Create, Read, Update, Delete)
 - Search functionality
+- Comic image lookup, selection, manual replacement, and removal
 - Data persistence (JSON and CSV)
 - Error handling for edge cases
 

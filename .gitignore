@@ -66,6 +66,8 @@ Desktop.ini
 
 # Application specific - runtime data
 comics_data.json
+comic_images.json
+static/comic_thumbnails/
 
 # Documentation files (keep in repo for reference)
 # BULK_ADD_FEATURE.md
