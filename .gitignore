@@ -67,6 +67,7 @@ Desktop.ini
 # Application specific - runtime data
 comics_data.json
 comic_images.json
+comic_prices.json
 static/comic_thumbnails/
 
 # Documentation files (keep in repo for reference)

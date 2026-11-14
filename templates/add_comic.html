@@ -29,6 +29,17 @@ Manager{% endblock %} {% block content %}
     </div>
 
     <div class="form-group">
+      <label for="volume_title">Volume Title (optional):</label>
+      <input
+        type="text"
+        id="volume_title"
+        name="volume_title"
+        placeholder="e.g. Storybook Love"
+        value="{{ request.form.volume_title or '' }}"
+      />
+    </div>
+
+    <div class="form-group">
       <label for="writer">Writer:</label>
       <input
         type="text"

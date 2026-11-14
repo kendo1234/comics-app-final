@@ -266,6 +266,9 @@ class ComicImageService:
         parts = [comic.title]
         if comic.volume:
             parts.append(str(comic.volume))
+        volume_title = getattr(comic, "volume_title", "")
+        if volume_title:
+            parts.append(volume_title)
         for creator in (comic.writer, comic.artist):
             if creator and creator.lower() not in " ".join(parts).lower():
                 parts.append(creator)

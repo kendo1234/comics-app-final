@@ -1,4 +1,5 @@
 from comic_image_service import ComicImageMetadata
+from comic_price_service import ComicPriceService
 from comic_service import Comic, ComicService
 import app as app_module
 
@@ -117,6 +118,7 @@ def configure_test_app(monkeypatch, tmp_path):
 
     monkeypatch.setattr(app_module, "comic_service", comic_service)
     monkeypatch.setattr(app_module, "comic_image_service", image_service)
+    monkeypatch.setattr(app_module, "comic_price_service", ComicPriceService(str(tmp_path / "prices.json")))
     app_module.app.config.update(TESTING=True)
     return app_module.app.test_client(), image_service
 
@@ -124,7 +126,7 @@ def configure_test_app(monkeypatch, tmp_path):
 def test_grid_page_renders_image_actions(monkeypatch, tmp_path):
     client, _ = configure_test_app(monkeypatch, tmp_path)
 
-    response = client.get("/")
+    response = client.get("/comics")
 
     assert response.status_code == 200
     assert b"comic-grid" in response.data

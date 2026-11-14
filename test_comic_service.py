@@ -207,9 +207,11 @@ class TestComicService:
         # Load service with both data sources
         service = ComicService(csv_file, json_file)
         
-        # Should have 3 from CSV + 2 from JSON = 5 total
+        # 2 from JSON keep their ids; the 3 CSV-only rows get fresh ids after them
         assert len(service.comics) == 5
-        assert service.next_id == 6
+        assert [c.id for c in service.comics[:2]] == [4, 5]
+        assert sorted(c.id for c in service.comics[2:]) == [6, 7, 8]
+        assert service.next_id == 9
         
         # Verify all comics are loaded
         titles = [comic.title for comic in service.comics]
@@ -601,3 +603,18 @@ if __name__ == "__main__":
 
 if __name__ == "__main__":
     pytest.main([__file__])
+
+
+def test_ids_survive_delete_and_reload(tmp_path):
+    from comic_service import ComicService
+    csv_file, json_file = str(tmp_path / "c.csv"), str(tmp_path / "c.json")
+    service = ComicService(csv_file=csv_file, json_file=json_file)
+    first = service.add_comic("Saga", "1", "Brian K. Vaughan", "Fiona Staples")
+    second = service.add_comic("Saga", "2", "Brian K. Vaughan", "Fiona Staples")
+    third = service.add_comic("Saga", "3", "Brian K. Vaughan", "Fiona Staples")
+    service.delete_comic(second.id)
+
+    reloaded = ComicService(csv_file=csv_file, json_file=json_file)
+
+    assert [(c.id, c.volume) for c in reloaded.comics] == [(first.id, "1"), (third.id, "3")]
+    assert reloaded.next_id == third.id + 1

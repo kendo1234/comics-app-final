@@ -50,6 +50,10 @@ ComicsApp/
    export COMICVINE_API_KEY="your-comic-vine-api-key"
    ```
 
+5. **(Optional) Configure eBay price estimates** - see [Collection Value (eBay)](#collection-value-ebay) below.
+
+Keys can also go in a `.env` file in the project folder (one `KEY=value` per line); the app loads it on startup and git ignores it.
+
 ## Usage
 
 ### Running the Web Application
@@ -88,6 +92,32 @@ ComicsApp/
 - **Edit Comic**: Modify existing comic information
 - **Delete Comic**: Remove comics with confirmation
 - **Export**: Download your collection as a CSV file
+
+### Collection Value (eBay)
+
+The home page shows an estimated value for the collection and the average per volume. Values come from two places:
+
+- **eBay estimates**: the median asking price of matching eBay UK listings (lots, sets, graded and signed copies are filtered out). These are asking prices, not sold prices, so treat them as a rough guide.
+- **Manual values**: type a value on any volume's Edit page. Manual values are never overwritten by eBay lookups; clear the box to remove one.
+
+**Setting up eBay lookups:**
+
+1. Sign in at [developer.ebay.com](https://developer.ebay.com) and open **Application Keys**.
+2. Create a **Production** keyset (Sandbox keys only see test listings). If eBay asks about marketplace account deletion notifications, choose the exemption for apps that don't store eBay user data.
+3. Add the keyset's App ID and Cert ID to `.env`:
+
+   ```
+   EBAY_APP_ID=your-app-id
+   EBAY_CERT_ID=your-cert-id
+   ```
+
+4. Restart the app and open the *Collection value* section on the home page. Prices never update on their own; run a search when you want one:
+   - **Recalculate entire collection** searches eBay again for every volume without a manual value (a few minutes for ~300 volumes; you can cancel part-way).
+   - **Price missing only** searches just the volumes that have no value yet.
+
+   The section shows when estimates were last calculated.
+
+Optional settings: `EBAY_MARKETPLACE_ID` (default `EBAY_GB`) and `COMIC_PRICE_CURRENCY` (default `GBP`). Keep the Cert ID secret; if it is ever exposed, reset it in the eBay developer portal and update `.env`.
 
 ### Bulk Add Feature
 
@@ -158,6 +188,11 @@ The application also provides REST API endpoints:
 - `POST /api/comics/<id>/image/manual` - Replace the image with a manual URL
 - `DELETE /api/comics/<id>/image` - Remove selected image metadata
 - `POST /api/comics/images/bulk-search` - Manually run image lookup for existing comics missing images
+- `GET /api/comics/<id>/price` - Get a comic's value
+- `PUT /api/comics/<id>/price` - Set a manual value (`{"amount": 12.99}`)
+- `DELETE /api/comics/<id>/price` - Remove a comic's value
+- `POST /api/comics/<id>/price/lookup` - Estimate a comic's value from eBay
+- `POST /api/comics/prices/bulk-lookup` - Price a batch of comics from eBay (`{"after_id": 0, "limit": 15, "refresh": false}`)
 
 ## Data Storage
 
@@ -166,7 +201,8 @@ The application uses a hybrid storage approach:
 1. **CSV File (Comics.csv)**: Your original comic data is preserved
 2. **JSON File (comics_data.json)**: New additions and modifications are stored here
 3. **Image Metadata File (comic_images.json)**: Selected thumbnail metadata is stored separately from comic records
-4. **Thumbnail Cache (static/comic_thumbnails/)**: Manually supplied image URLs are cached locally
+4. **Price File (comic_prices.json)**: Manual values and eBay estimates, keyed by comic id
+5. **Thumbnail Cache (static/comic_thumbnails/)**: Manually supplied image URLs are cached locally
 5. **Export Function**: Combines comic sources into a single CSV file
 
 Comic Vine images are stored as provider-hosted thumbnail URLs with Comic Vine attribution rather than downloaded by default. Manual image URLs are cached locally.

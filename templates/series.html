@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}{{ series.title }} - Comic Collection Manager{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='collection.css') }}" />{% endblock %}
+{% block content %}
+
+<p><a href="{{ url_for('home') }}#shelf">← Back to shelf</a></p>
+
+<div class="series-header">
+  <div>
+    <h2>{{ series.title }}</h2>
+    <p class="series-credits">
+      {{ series.count }} volume{{ 's' if series.count != 1 }}
+      · Written by {{ series.writers[:3]|join(', ') }}{% if series.writers|length > 3 %} and others{% endif %}
+      · Art by {{ series.artists[:3]|join(', ') }}{% if series.artists|length > 3 %} and others{% endif %}
+    </p>
+    <p class="series-credits">
+      {% if series_value is not none %}Estimated value {{ series_value|money }}{% if priced_count < series.count %} ({{ priced_count }} of {{ series.count }} volumes priced){% endif %}{% else %}No values yet{% endif %}
+    </p>
+    {% if series.missing %}
+    <p class="series-credits">Missing volume{{ 's' if series.missing|length != 1 }} {{ series.missing|join(', ') }}</p>
+    {% endif %}
+  </div>
+  <div class="series-nav">
+    {% if prev_series %}<a class="btn btn-neutral" href="{{ url_for('series_detail', slug=prev_series.slug) }}" title="{{ prev_series.title }}">← {{ prev_series.title|truncate(22) }}</a>{% endif %}
+    {% if next_series %}<a class="btn btn-neutral" href="{{ url_for('series_detail', slug=next_series.slug) }}" title="{{ next_series.title }}">{{ next_series.title|truncate(22) }} →</a>{% endif %}
+  </div>
+</div>
+
+<section class="volume-shelf" aria-label="Volumes in {{ series.title }}">
+  {% for volume in series.shelf %}
+  {% if volume.missing %}
+  <div class="volume-card" aria-label="Volume {{ volume.missing }} not in collection">
+    <div class="volume-missing">Vol. {{ volume.missing }}<br />not owned</div>
+  </div>
+  {% else %}
+  {% set comic = volume.comic %}
+  <a class="volume-card" href="{{ url_for('edit_comic', comic_id=comic.id) }}" title="Edit {{ comic.title }} volume {{ comic.volume }}">
+    {% if volume.thumbnail_url %}
+    <img src="{{ volume.thumbnail_url }}" alt="Cover of {{ comic.title }} volume {{ comic.volume }}" loading="lazy" />
+    {% else %}
+    <div class="stack-fallback">{{ comic.volume }}</div>
+    {% endif %}
+    <strong>Vol. {{ comic.volume }}{% if comic.volume_title %}: {{ comic.volume_title }}{% endif %}</strong>
+    <small>{{ comic.writer }} / {{ comic.artist }}</small>
+    {% set price = price_map.get(comic.id) %}
+    {% if price %}<small class="volume-price" title="{% if price.source == 'manual' %}Manual value{% else %}eBay median of {{ price.sample_size }} listing{{ 's' if price.sample_size != 1 }}{% endif %}">{{ price.amount|money }}{% if price.source == 'manual' %} · manual{% endif %}</small>{% endif %}
+  </a>
+  {% endif %}
+  {% endfor %}
+</section>
+
+{% if related %}
+<div class="section-heading">
+  <h2>Connected series</h2>
+  <p>Shelves that share a writer or artist with {{ series.title }}</p>
+</div>
+<div class="shelf">
+  {% for item in related %}
+  {% set other = item.series %}
+  <a class="shelf-item" href="{{ url_for('series_detail', slug=other.slug) }}">
+    <div class="cover-stack">
+      {% for cover in other.covers %}
+      <img src="{{ cover }}" alt="{% if loop.first %}{{ other.title }} cover{% endif %}" loading="lazy" />
+      {% else %}
+      <div class="stack-fallback">{{ other.title[:2]|upper }}</div>
+      {% endfor %}
+    </div>
+    <h3>{{ other.title }}</h3>
+    <div class="shelf-meta">
+      <span class="pill">{{ other.count }} vol{{ 's' if other.count != 1 }}</span>
+    </div>
+    <small class="text-muted">Shared: {{ item.shared|join(', ') }}</small>
+  </a>
+  {% endfor %}
+</div>
+{% endif %}
+{% endblock %}

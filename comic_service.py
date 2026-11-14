@@ -11,6 +11,12 @@ class Comic:
     writer: str
     artist: str
     id: Optional[int] = None
+    volume_title: str = ""
+
+def _clean_cell(value) -> str:
+    if value is None or (isinstance(value, float) and pd.isna(value)):
+        return ""
+    return str(value).strip()
 
 class ComicService:
     def __init__(self, csv_file: str = "Comics.csv", json_file: str = "comics_data.json"):
@@ -21,39 +27,45 @@ class ComicService:
         self.load_data()
     
     def load_data(self):
-        """Load comics from CSV file and JSON storage"""
-        # Load from CSV if exists
-        if os.path.exists(self.csv_file):
-            try:
-                df = pd.read_csv(self.csv_file)
-                for index, row in df.iterrows():
-                    comic = Comic(
-                        id=index + 1,
-                        title=str(row['Title']),
-                        volume=str(row['Volume']),
-                        writer=str(row['Writer']),
-                        artist=str(row['Artist'])
-                    )
-                    self.comics.append(comic)
-                self.next_id = len(self.comics) + 1
-            except Exception as e:
-                print(f"Error loading CSV file: {e}")
-        
-        # Load from JSON if exists (for new additions)
+        """Load comics from JSON storage, then pick up rows only in the CSV.
+
+        The JSON file keeps each comic's stable id (image metadata is keyed by
+        it), so its ids always win. CSV row positions are not used as ids,
+        because they shift after a delete; CSV rows the JSON lacks (e.g. added
+        by hand in a spreadsheet) get fresh ids instead.
+        """
+        self.comics = []
         if os.path.exists(self.json_file):
             try:
                 with open(self.json_file, 'r') as f:
                     data = json.load(f)
-                    for comic_data in data:
-                        comic = Comic(**comic_data)
-                        if comic.id >= self.next_id:
-                            self.next_id = comic.id + 1
-                        # Only add if not already loaded from CSV
-                        if not any(c.id == comic.id for c in self.comics):
-                            self.comics.append(comic)
+                self.comics = [Comic(**comic_data) for comic_data in data]
             except Exception as e:
                 print(f"Error loading JSON file: {e}")
-    
+                self.comics = []
+        self.next_id = max((c.id or 0 for c in self.comics), default=0) + 1
+
+        if os.path.exists(self.csv_file):
+            try:
+                df = pd.read_csv(self.csv_file)
+                known = {(c.title.strip().lower(), c.volume.strip().lower()) for c in self.comics}
+                for _, row in df.iterrows():
+                    title, volume = str(row['Title']), str(row['Volume'])
+                    if (title.strip().lower(), volume.strip().lower()) in known:
+                        continue
+                    self.comics.append(Comic(
+                        id=self.next_id,
+                        title=title,
+                        volume=volume,
+                        writer=str(row['Writer']),
+                        artist=str(row['Artist']),
+                        volume_title=_clean_cell(row.get('Volume Title', ''))
+                    ))
+                    known.add((title.strip().lower(), volume.strip().lower()))
+                    self.next_id += 1
+            except Exception as e:
+                print(f"Error loading CSV file: {e}")
+
     def save_to_json(self):
         """Save all comics to JSON file"""
         try:
@@ -69,7 +81,8 @@ class ComicService:
                 'Title': comic.title,
                 'Volume': comic.volume,
                 'Writer': comic.writer,
-                'Artist': comic.artist
+                'Artist': comic.artist,
+                'Volume Title': comic.volume_title
             } for comic in self.comics])
             df.to_csv(self.csv_file, index=False)
         except Exception as e:
@@ -84,7 +97,7 @@ class ComicService:
                 return True
         return False
     
-    def add_comic(self, title: str, volume: str, writer: str, artist: str) -> Comic:
+    def add_comic(self, title: str, volume: str, writer: str, artist: str, volume_title: str = "") -> Comic:
         """Add a new comic"""
         # Check for duplicates
         if self.check_duplicate(title, volume):
@@ -95,7 +108,8 @@ class ComicService:
             title=title,
             volume=volume,
             writer=writer,
-            artist=artist
+            artist=artist,
+            volume_title=volume_title.strip()
         )
         self.comics.append(comic)
         self.next_id += 1
@@ -123,7 +137,8 @@ class ComicService:
                         'title': title,
                         'volume': volume,
                         'writer': comic_data['writer'].strip(),
-                        'artist': comic_data['artist'].strip()
+                        'artist': comic_data['artist'].strip(),
+                        'volume_title': str(comic_data.get('volume_title', '')).strip()
                     })
         
         # If there are duplicates, raise error before adding any comics
@@ -137,7 +152,8 @@ class ComicService:
                 title=comic_data['title'],
                 volume=comic_data['volume'],
                 writer=comic_data['writer'],
-                artist=comic_data['artist']
+                artist=comic_data['artist'],
+                volume_title=comic_data['volume_title']
             )
             self.comics.append(comic)
             added_comics.append(comic)
@@ -179,8 +195,9 @@ class ComicService:
                 'writer': str(comic_data.get('writer', '')).strip(),
                 'artist': str(comic_data.get('artist', '')).strip(),
             })
+            normalized_comics[-1]['volume_title'] = str(comic_data.get('volume_title', '')).strip()
 
-        if not any(all(comic.values()) for comic in normalized_comics):
+        if not any(all(comic[k] for k in ('title', 'volume', 'writer', 'artist')) for comic in normalized_comics):
             raise ValueError("JSON payload must include at least one complete comic entry.")
 
         return self.add_multiple_comics(normalized_comics)
@@ -197,7 +214,8 @@ class ComicService:
         return None
     
     def update_comic(self, comic_id: int, title: str = None, volume: str = None, 
-                    writer: str = None, artist: str = None) -> Optional[Comic]:
+                    writer: str = None, artist: str = None,
+                    volume_title: str = None) -> Optional[Comic]:
         """Update a comic"""
         comic = self.get_comic_by_id(comic_id)
         if comic:
@@ -217,6 +235,8 @@ class ComicService:
                 comic.writer = writer
             if artist is not None:
                 comic.artist = artist
+            if volume_title is not None:
+                comic.volume_title = volume_title.strip()
             self.save_to_json()
             self.save_to_csv()  # Auto-export to CSV
             return comic

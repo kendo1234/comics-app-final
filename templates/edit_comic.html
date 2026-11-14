@@ -29,6 +29,17 @@ Manager{% endblock %} {% block content %}
     </div>
 
     <div class="form-group">
+      <label for="volume_title">Volume Title (optional):</label>
+      <input
+        type="text"
+        id="volume_title"
+        name="volume_title"
+        placeholder="e.g. Storybook Love"
+        value="{{ request.form.volume_title or comic.volume_title }}"
+      />
+    </div>
+
+    <div class="form-group">
       <label for="writer">Writer:</label>
       <input
         type="text"
@@ -50,6 +61,30 @@ Manager{% endblock %} {% block content %}
         placeholder="Enter artist name..."
         value="{{ request.form.artist or comic.artist }}"
       />
+    </div>
+
+    {% set current_price = '%.2f'|format(price.amount) if price else '' %}
+    <div class="form-group">
+      <label for="price">Value in £ (optional):</label>
+      <input
+        type="text"
+        id="price"
+        name="price"
+        inputmode="decimal"
+        placeholder="e.g. 14.99"
+        value="{{ request.form.price if request.form.price is not none else current_price }}"
+      />
+      <input type="hidden" name="original_price" value="{{ current_price }}" />
+      <p class="text-muted" style="font-size: 0.85rem; margin-top: 0.3rem">
+        {% if price and price.source == 'ebay' %}
+        eBay estimate: median of {{ price.sample_size }} listing{{ 's' if price.sample_size != 1 }}
+        ({{ price.low|money }}–{{ price.high|money }}). Changing it makes it a manual value that eBay lookups won't overwrite.
+        {% elif price %}
+        Manual value. eBay lookups won't overwrite it. Clear the box to remove it.
+        {% else %}
+        No value yet. Enter what you paid or what it's worth, or leave blank for an eBay lookup.
+        {% endif %}
+      </p>
     </div>
 
     <div style="display: flex; gap: 1rem; margin-top: 2rem">

@@ -183,7 +183,7 @@
     </div>
     <div class="comic-tile-body">
       <h3>{{ comic.title }}</h3>
-      <p class="text-muted">Volume {{ comic.volume }}</p>
+      <p class="text-muted">Volume {{ comic.volume }}{% if comic.volume_title %}: {{ comic.volume_title }}{% endif %}</p>
       <p>{{ comic.writer }} / {{ comic.artist }}</p>
       {% if image and image.attribution_label %}
       <p class="comic-attribution">
@@ -224,7 +224,7 @@
     {% for comic in comics %}
     <tr>
       <td><strong>{{ comic.title }}</strong></td>
-      <td>{{ comic.volume }}</td>
+      <td>{{ comic.volume }}{% if comic.volume_title %}: {{ comic.volume_title }}{% endif %}</td>
       <td>{{ comic.writer }}</td>
       <td>{{ comic.artist }}</td>
       <td>

@@ -1,0 +1,361 @@
+{% extends "base.html" %}
+{% block title %}Home - Comic Collection Manager{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='collection.css') }}" />{% endblock %}
+{% block content %}
+
+<section aria-label="Collection summary" class="stat-row">
+  <div class="stat-tile">
+    <span class="stat-value">{{ stats.total_volumes }}</span>
+    <span class="stat-label">Volumes</span>
+  </div>
+  <div class="stat-tile">
+    <span class="stat-value">{{ stats.total_series }}</span>
+    <span class="stat-label">Series</span>
+  </div>
+  <div class="stat-tile">
+    <span class="stat-value">{{ stats.total_writers }}</span>
+    <span class="stat-label">Writers</span>
+    <span class="stat-sub">{{ stats.total_artists }} artists</span>
+  </div>
+  <div class="stat-tile">
+    <span class="stat-value">{{ stats.cover_pct }}%</span>
+    <span class="stat-label">Have covers</span>
+    <span class="stat-sub">{{ stats.with_cover }} of {{ stats.total_volumes }}</span>
+    <div class="stat-meter" role="img" aria-label="{{ stats.cover_pct }}% of volumes have covers">
+      <span style="width: {{ stats.cover_pct }}%"></span>
+    </div>
+  </div>
+  <a class="stat-tile stat-link" href="#value" title="Estimated value: {{ value.total|money }}">
+    <span class="stat-value">{{ value.total|money(true) }}</span>
+    <span class="stat-label">Estimated value</span>
+    <span class="stat-sub">{{ value.priced }} of {{ stats.total_volumes }} priced</span>
+    <div class="stat-meter" role="img" aria-label="{{ value.priced_pct }}% of volumes have a value">
+      <span style="width: {{ value.priced_pct }}%"></span>
+    </div>
+  </a>
+  <a class="stat-tile stat-link" href="#value">
+    <span class="stat-value">{{ value.average|money }}</span>
+    <span class="stat-label">Average per volume</span>
+  </a>
+</section>
+
+<div class="section-heading">
+  <h2>Quick actions</h2>
+</div>
+<section class="quick-actions">
+  <a class="quick-action" href="{{ url_for('index') }}">
+    <strong>All Comics</strong>
+    <span>Browse, sort and search all {{ stats.total_volumes }} volumes</span>
+  </a>
+  <a class="quick-action add" href="{{ url_for('add_comic') }}">
+    <strong>Add Comic</strong>
+    <span>Add a single volume</span>
+  </a>
+  <a class="quick-action bulk" href="{{ url_for('add_multiple_comics') }}">
+    <strong>Add Multiple</strong>
+    <span>Enter several volumes in one form</span>
+  </a>
+  <a class="quick-action json" href="{{ url_for('add_json_comics') }}">
+    <strong>Add JSON</strong>
+    <span>Paste a JSON list to import in one go</span>
+  </a>
+</section>
+
+<div class="section-heading" id="shelf">
+  <h2>Shelf</h2>
+  <p>Pick a series to see its volumes in order</p>
+</div>
+<div class="shelf-controls">
+  <input type="search" id="shelfFilter" placeholder="Filter series, writers or artists…" aria-label="Filter shelf" />
+  <button type="button" class="btn btn-active" data-shelf-sort="title">A–Z</button>
+  <button type="button" class="btn btn-neutral" data-shelf-sort="count">Most volumes</button>
+  <button type="button" class="btn btn-neutral" data-shelf-sort="recent">Recently added</button>
+</div>
+<div class="shelf" id="shelf-row">
+  {% for series in series_list %}
+  <a
+    class="shelf-item"
+    href="{{ url_for('series_detail', slug=series.slug) }}"
+    data-title="{{ series.title|lower }}"
+    data-search="{{ (series.title ~ ' ' ~ series.writers|join(' ') ~ ' ' ~ series.artists|join(' '))|lower }}"
+    data-count="{{ series.count }}"
+    data-recent="{{ series.latest_id }}"
+  >
+    <div class="cover-stack">
+      {% for cover in series.covers %}
+      <img src="{{ cover }}" alt="{% if loop.first %}{{ series.title }} cover{% endif %}" loading="lazy" />
+      {% else %}
+      <div class="stack-fallback">{{ series.title[:2]|upper }}</div>
+      {% endfor %}
+    </div>
+    <h3>{{ series.title }}</h3>
+    <div class="shelf-meta">
+      <span class="pill">{{ series.count }} vol{{ 's' if series.count != 1 }}</span>
+      {% if series.missing %}<span class="pill pill-gap" title="Missing volume{{ 's' if series.missing|length != 1 }} {{ series.missing|join(', ') }}">{{ series.missing|length }} missing</span>{% endif %}
+    </div>
+  </a>
+  {% endfor %}
+</div>
+<p class="shelf-empty" id="shelfEmpty" hidden>No series match that filter.</p>
+
+<div class="section-heading">
+  <h2>Collection insights</h2>
+</div>
+<section class="chart-grid">
+  <div class="chart-card">
+    <h3>Biggest series</h3>
+    <p class="chart-sub">Volumes owned, top 10</p>
+    <ol class="bar-list">
+      {% for row in stats.top_series %}
+      <li>
+        <a class="bar-row" href="{{ url_for('series_detail', slug=row.slug) }}" title="{{ row.label }}: {{ row.value }} volumes">
+          <span class="bar-label">{{ row.label }}</span>
+          <span class="bar-track"><span class="bar-fill" style="width: {{ row.pct }}%"></span></span>
+          <span class="bar-value">{{ row.value }}</span>
+        </a>
+      </li>
+      {% endfor %}
+    </ol>
+  </div>
+
+  <div class="chart-card">
+    <h3>Series size</h3>
+    <p class="chart-sub">How many series have this many volumes</p>
+    <div class="column-chart" role="img" aria-label="Series by number of volumes: {% for b in stats.size_buckets %}{{ b.label }} volumes, {{ b.value }} series{{ '; ' if not loop.last }}{% endfor %}">
+      {% for b in stats.size_buckets %}
+      <div class="column" title="{{ b.value }} series with {{ b.label }} volume{{ 's' if b.label != '1' }}">
+        <div class="column-fill" data-value="{{ b.value }}" style="height: {{ b.pct }}%"></div>
+      </div>
+      {% endfor %}
+    </div>
+    <div class="column-labels">
+      {% for b in stats.size_buckets %}<span>{{ b.label }}</span>{% endfor %}
+    </div>
+  </div>
+
+  <div class="chart-card">
+    <h3>Top writers</h3>
+    <p class="chart-sub">Volumes credited (co-writers each counted)</p>
+    <ol class="bar-list">
+      {% for row in stats.top_writers %}
+      <li>
+        <a class="bar-row" href="{{ url_for('search', q=row.label) }}" title="{{ row.label }}: {{ row.value }} volumes">
+          <span class="bar-label">{{ row.label }}</span>
+          <span class="bar-track"><span class="bar-fill" style="width: {{ row.pct }}%"></span></span>
+          <span class="bar-value">{{ row.value }}</span>
+        </a>
+      </li>
+      {% endfor %}
+    </ol>
+  </div>
+
+  <div class="chart-card">
+    <h3>Top artists</h3>
+    <p class="chart-sub">Volumes credited (co-artists each counted)</p>
+    <ol class="bar-list">
+      {% for row in stats.top_artists %}
+      <li>
+        <a class="bar-row" href="{{ url_for('search', q=row.label) }}" title="{{ row.label }}: {{ row.value }} volumes">
+          <span class="bar-label">{{ row.label }}</span>
+          <span class="bar-track"><span class="bar-fill" style="width: {{ row.pct }}%"></span></span>
+          <span class="bar-value">{{ row.value }}</span>
+        </a>
+      </li>
+      {% endfor %}
+    </ol>
+  </div>
+
+  <div class="chart-card">
+    <h3>Gaps in your runs</h3>
+    <p class="chart-sub">Numbered series with volumes missing below the highest you own</p>
+    {% if stats.gaps %}
+    <ul class="gap-list">
+      {% for s in stats.gaps[:8] %}
+      <li>
+        <a href="{{ url_for('series_detail', slug=s.slug) }}">{{ s.title }}</a>
+        <small>Missing {{ s.missing|join(', ') if s.missing|length <= 10 else (s.missing[:10]|join(', ') ~ ' …') }}</small>
+      </li>
+      {% endfor %}
+    </ul>
+    {% if stats.gaps|length > 8 %}<p class="text-muted">…and {{ stats.gaps|length - 8 }} more series</p>{% endif %}
+    {% else %}
+    <p class="text-muted">No gaps. Every numbered run is complete up to its latest volume.</p>
+    {% endif %}
+  </div>
+</section>
+
+<div class="section-heading" id="value">
+  <h2>Collection value</h2>
+  <p>
+    {% if value.priced %}{{ value.ebay }} eBay estimate{{ 's' if value.ebay != 1 }} · {{ value.manual }} manual{% else %}No values yet{% endif %}
+  </p>
+</div>
+<div class="value-bar card">
+  {% if ebay_configured %}
+  <div>
+    <strong>eBay estimates last calculated: {{ value.last_updated|datetime }}</strong>
+    <p class="text-muted">
+      Values only update when you run a search below. Estimates are the median asking price of matching eBay UK listings;
+      manual values are never overwritten. {{ value.unpriced }} volume{{ 's' if value.unpriced != 1 }} currently without a value.
+    </p>
+  </div>
+  <div class="value-actions">
+    <button type="button" class="btn btn-warning" id="priceRefresh" data-count="{{ stats.total_volumes - value.manual }}">Recalculate entire collection</button>
+    <button type="button" class="btn btn-neutral" id="priceLookup" {{ 'disabled' if not value.unpriced }}>Price missing only</button>
+    <button type="button" class="btn btn-danger" id="priceCancel" hidden>Cancel</button>
+  </div>
+  <p class="text-muted value-progress" id="priceProgress" aria-live="polite"></p>
+  {% else %}
+  <div>
+    <strong>Connect eBay to estimate values</strong>
+    <p class="text-muted">
+      Create a production keyset at developer.ebay.com, then add <code>EBAY_APP_ID</code> and <code>EBAY_CERT_ID</code> to <code>.env</code> and restart the app.
+      Until then, add values by hand on any volume's Edit page.
+    </p>
+  </div>
+  {% endif %}
+</div>
+{% if value.priced %}
+<section class="chart-grid">
+  <div class="chart-card">
+    <h3>Most valuable series</h3>
+    <p class="chart-sub">Sum of volume values, top 10</p>
+    <ol class="bar-list">
+      {% for row in value.top_series %}
+      <li>
+        <a class="bar-row bar-row-money" href="{{ url_for('series_detail', slug=row.slug) }}" title="{{ row.label }}: {{ row.value|money }} across {{ row.priced }} of {{ row.count }} volumes">
+          <span class="bar-label">{{ row.label }}</span>
+          <span class="bar-track"><span class="bar-fill" style="width: {{ row.pct }}%"></span></span>
+          <span class="bar-value">{{ row.value|money }}</span>
+        </a>
+      </li>
+      {% endfor %}
+    </ol>
+  </div>
+  <div class="chart-card">
+    <h3>Most valuable volumes</h3>
+    <p class="chart-sub">Highest single values</p>
+    <ol class="gap-list">
+      {% for item in value.priciest %}
+      <li>
+        <a href="{{ url_for('series_detail', slug=item.slug) }}">{{ item.comic.title }} vol. {{ item.comic.volume }}</a>
+        — {{ item.price.amount|money }}
+        <small>{% if item.price.source == 'manual' %}Manual value{% else %}eBay median of {{ item.price.sample_size }} listing{{ 's' if item.price.sample_size != 1 }}{% endif %}</small>
+      </li>
+      {% endfor %}
+    </ol>
+  </div>
+</section>
+{% endif %}
+
+<div class="section-heading">
+  <h2>Recently added</h2>
+  <p><a href="{{ url_for('index') }}">See all comics</a></p>
+</div>
+<section class="recent-strip">
+  {% for item in stats.recent %}
+  <a class="recent-item" href="{{ url_for('series_detail', slug=item.slug) }}">
+    {% if item.thumbnail_url %}
+    <img src="{{ item.thumbnail_url }}" alt="" loading="lazy" />
+    {% else %}
+    <div class="stack-fallback">{{ item.comic.title[:2]|upper }}</div>
+    {% endif %}
+    <strong>{{ item.comic.title }}</strong><br />
+    <small>Vol. {{ item.comic.volume }}{% if item.comic.volume_title %}: {{ item.comic.volume_title }}{% endif %}</small>
+  </a>
+  {% endfor %}
+</section>
+
+<script>
+  (function () {
+    const progress = document.getElementById("priceProgress");
+    if (!progress) return;
+    const buttons = [document.getElementById("priceLookup"), document.getElementById("priceRefresh")];
+    const cancel = document.getElementById("priceCancel");
+    let cancelled = false;
+    cancel.addEventListener("click", () => {
+      cancelled = true;
+      cancel.disabled = true;
+      progress.textContent += " Cancelling after this batch…";
+    });
+
+    async function run(refresh) {
+      buttons.forEach((b) => (b.disabled = true));
+      cancelled = false;
+      cancel.disabled = false;
+      cancel.hidden = false;
+      let afterId = 0, priced = 0, notFound = 0, done = 0;
+      try {
+        while (true) {
+          const response = await fetch("{{ url_for('api_bulk_lookup_prices') }}", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ after_id: afterId, limit: 10, refresh }),
+          });
+          const data = await response.json();
+          if (!response.ok || data.stopped) throw new Error(data.error || data.stopped);
+          priced += data.priced.length;
+          notFound += data.not_found.length + data.failed.length;
+          done += data.priced.length + data.not_found.length + data.failed.length;
+          afterId = data.next_after_id;
+          progress.textContent = `Checked ${done} volume${done === 1 ? "" : "s"}: ${priced} priced, ${notFound} with no usable listing. ${data.remaining} to go…`;
+          if (!data.remaining) break;
+          if (cancelled) {
+            progress.textContent = `Cancelled: ${priced} priced before stopping. Reloading…`;
+            break;
+          }
+        }
+        if (!cancelled) progress.textContent = `Done: ${priced} priced, ${notFound} with no usable listing. Reloading…`;
+        setTimeout(() => location.reload(), 1200);
+      } catch (error) {
+        progress.textContent = `Stopped: ${error.message}`;
+        buttons.forEach((b) => (b.disabled = false));
+        cancel.hidden = true;
+      }
+    }
+
+    buttons[0].addEventListener("click", () => run(false));
+    buttons[1].addEventListener("click", () => {
+      const count = Number(buttons[1].dataset.count);
+      const minutes = Math.max(1, Math.round(count * 1.2 / 60));
+      if (confirm(`Search eBay again for all ${count} volumes without a manual value? This takes about ${minutes} minute${minutes === 1 ? "" : "s"}. Manual values are kept.`)) run(true);
+    });
+  })();
+
+  (function () {
+    const row = document.getElementById("shelf-row");
+    const filter = document.getElementById("shelfFilter");
+    const empty = document.getElementById("shelfEmpty");
+    const items = Array.from(row.querySelectorAll(".shelf-item"));
+    const sorters = {
+      title: (a, b) => a.dataset.title.localeCompare(b.dataset.title),
+      count: (a, b) => b.dataset.count - a.dataset.count || a.dataset.title.localeCompare(b.dataset.title),
+      recent: (a, b) => b.dataset.recent - a.dataset.recent,
+    };
+
+    filter.addEventListener("input", () => {
+      const q = filter.value.trim().toLowerCase();
+      let shown = 0;
+      items.forEach((item) => {
+        const match = !q || item.dataset.search.includes(q);
+        item.hidden = !match;
+        if (match) shown += 1;
+      });
+      empty.hidden = shown > 0;
+      row.scrollLeft = 0;
+    });
+
+    document.querySelectorAll("[data-shelf-sort]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const sorted = items.slice().sort(sorters[button.dataset.shelfSort]);
+        sorted.forEach((item) => row.appendChild(item));
+        row.scrollLeft = 0;
+        document.querySelectorAll("[data-shelf-sort]").forEach((b) => {
+          b.classList.toggle("btn-active", b === button);
+          b.classList.toggle("btn-neutral", b !== button);
+        });
+      });
+    });
+  })();
+</script>
+{% endblock %}
