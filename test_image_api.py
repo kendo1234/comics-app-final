@@ -2,16 +2,22 @@ import json
 
 from comic_image_service import ComicImageMetadata
 from comic_price_service import ComicPriceService
+from collection_backup import CollectionBackup
 from comic_service import Comic, ComicService
 import app as app_module
 
 
 class StubImageService:
+    metadata_file = "no-such-images.json"
+
     def __init__(self):
         self.metadata = {}
 
     def get_metadata_map(self, comic_ids):
         return {}
+
+    def load_metadata(self):
+        pass
 
     def get_metadata(self, comic_id):
         return self.metadata.get(comic_id)
@@ -121,6 +127,7 @@ def configure_test_app(monkeypatch, tmp_path):
     monkeypatch.setattr(app_module, "comic_service", comic_service)
     monkeypatch.setattr(app_module, "comic_image_service", image_service)
     monkeypatch.setattr(app_module, "comic_price_service", ComicPriceService(str(tmp_path / "prices.json")))
+    monkeypatch.setattr(app_module, "collection_backup", CollectionBackup(str(tmp_path / "backups")))
     app_module.app.config.update(TESTING=True)
     return app_module.app.test_client(), image_service
 

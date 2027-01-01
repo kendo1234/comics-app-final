@@ -3,6 +3,7 @@ import os
 from typing import List, Dict, Optional
 from dataclasses import dataclass, asdict
 import json
+import unicodedata
 
 @dataclass
 class Comic:
@@ -17,6 +18,11 @@ def _clean_cell(value) -> str:
     if value is None or (isinstance(value, float) and pd.isna(value)):
         return ""
     return str(value).strip()
+
+def _plain(text: str) -> str:
+    """Lower case without accents, so "jimenez" finds Jiménez."""
+    decomposed = unicodedata.normalize("NFD", text)
+    return "".join(c for c in decomposed if not unicodedata.combining(c)).lower()
 
 class ComicService:
     def __init__(self, csv_file: str = "Comics.csv", json_file: str = "comics_data.json"):
@@ -122,6 +128,7 @@ class ComicService:
         added_comics = []
         duplicates = []
         valid_comics = []
+        seen = set()
         
         # First, validate all comics and check for duplicates
         for comic_data in comics_data:
@@ -130,9 +137,11 @@ class ComicService:
                 volume = comic_data['volume'].strip()
                 
                 # Check for duplicates
-                if self.check_duplicate(title, volume):
+                key = (title.lower(), volume.lower())
+                if key in seen or self.check_duplicate(title, volume):
                     duplicates.append(f"{title} (Volume {volume})")
                 else:
+                    seen.add(key)
                     valid_comics.append({
                         'title': title,
                         'volume': volume,
@@ -258,7 +267,7 @@ class ComicService:
         Every word must match, but words can match different fields, so
         "batman failsafe" finds the Failsafe volume of Batman.
         """
-        terms = query.lower().split()
+        terms = _plain(query).split()
         if not terms:
             return []
         return [
@@ -268,14 +277,14 @@ class ComicService:
 
     @staticmethod
     def _matches_term(comic: Comic, term: str) -> bool:
-        volume = comic.volume.strip().lower()
+        volume = _plain(comic.volume.strip())
         # Plain volume numbers must match exactly, so "1" doesn't find volume 10
         if term == volume:
             return True
         fields = [comic.title, comic.writer, comic.artist, comic.volume_title or '']
         if not volume.isdigit():
             fields.append(volume)
-        return any(term in field.lower() for field in fields)
+        return any(term in _plain(field) for field in fields)
     
     def export_to_csv(self, filename: str = None):
         """Export all comics to CSV file"""

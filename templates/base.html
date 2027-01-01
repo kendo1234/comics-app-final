@@ -13,6 +13,7 @@
       })();
     </script>
     <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}" />
+    <link rel="stylesheet" href="{{ url_for('static', filename='chat.css') }}" />
     {% block head %}{% endblock %}
   </head>
   <body>
@@ -27,6 +28,9 @@
   <symbol id="i-asc" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6" /></symbol>
   <symbol id="i-grid" viewBox="0 0 24 24"><path d="M5 5h5v5H5zM14 5h5v5h-5zM5 14h5v5H5zM14 14h5v5h-5z" /></symbol>
   <symbol id="i-list" viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h14" /></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H11l-4.5 4v-4H4z" /></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6" /></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><path d="M7 7h10v10H7z" /></symbol>
 </svg>
 
 <header class="topbar">
@@ -44,7 +48,8 @@
     <kbd aria-hidden="true">/</kbd>
   </form>
   <button type="button" class="icon-btn" id="themeToggle" aria-label="Switch between light and dark"><svg class="icon" aria-hidden="true"><use href="#i-theme" /></svg></button>
-  <a class="button button-primary" href="{{ url_for('add_comic') }}"><svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg>Add</a>
+  <button type="button" class="button chat-toggle" id="chatToggle" aria-expanded="false" aria-controls="chat" aria-label="Ask Claude"><svg class="icon" aria-hidden="true"><use href="#i-chat" /></svg><span class="bar-label">Ask</span></button>
+  <a class="button button-primary" id="addLink" href="{{ url_for('add_comic') }}" aria-label="Add comics"><svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg><span class="bar-label">Add</span></a>
 </header>
 
 <main class="page">
@@ -53,7 +58,37 @@
   {% endfor %}{% endwith %}
   {% block content %}{% endblock %}
 </main>
+
+<aside class="chat" id="chat" aria-label="Ask Claude" hidden>
+  <div class="chat-bar">
+    <h2>Ask Claude</h2>
+    <button type="button" class="button" id="chatNew">New chat</button>
+    <button type="button" class="icon-btn" id="chatClose" aria-label="Close chat"><svg class="icon" aria-hidden="true"><use href="#i-close" /></svg></button>
+  </div>
+  <div class="chat-scroll" id="chatLogScroll">
+    <div class="chat-empty" id="chatEmpty">
+      <h3>Ask about your collection</h3>
+      <p class="hint">Search it, spot patterns, or look things up on the web. You approve every change before it's saved.</p>
+      <div class="suggestions">
+        <button type="button" class="button">What stands out about my collection?</button>
+        <button type="button" class="button">Which of my series have new volumes out?</button>
+        <button type="button" class="button">What should I read next, based on what I own?</button>
+      </div>
+    </div>
+    <div class="chat-log" id="chatLog" role="log"></div>
+  </div>
+  <div class="chat-foot">
+    <p class="chat-activity" id="chatActivity" role="status" hidden></p>
+    <form class="chat-form" id="chatForm">
+      <textarea class="input" id="chatInput" rows="1" maxlength="8000" placeholder="Ask, add or change something" aria-label="Message"></textarea>
+      <button class="icon-btn button-primary" id="chatSend" aria-label="Send"><svg class="icon" aria-hidden="true"><use href="#i-send" /></svg></button>
+      <button type="button" class="icon-btn" id="chatStop" aria-label="Stop" hidden><svg class="icon" aria-hidden="true"><use href="#i-stop" /></svg></button>
+    </form>
+    <p class="chat-cost" id="chatCost"></p>
+  </div>
+</aside>
     <script src="{{ url_for('static', filename='app.js') }}"></script>
+    <script src="{{ url_for('static', filename='chat.js') }}"></script>
     {% block scripts %}{% endblock %}
   </body>
 </html>

@@ -39,7 +39,7 @@ ComicsApp/
 2. **Install required Python packages:**
 
    ```bash
-   pip3 install pandas openpyxl flask pytest
+   pip3 install -r requirements.txt
    ```
 
 3. **Verify your Comics.csv file is in the project directory**
@@ -92,6 +92,31 @@ Keys can also go in a `.env` file in the project folder (one `KEY=value` per lin
 - **Edit Comic**: Modify existing comic information
 - **Delete Comic**: Remove comics with confirmation
 - **Export**: Download your collection as a CSV file
+
+### Ask Claude (in-app chat)
+
+**Ask**, at the top of every page, opens a chat that can search the collection, find patterns in it, look things up on the web, and add, edit or delete comics. Every change is shown first and only happens if you approve it. A copy of the collection is saved in `backups/` before each one.
+
+To connect it, sign in to the [Claude API](https://platform.claude.com) and restart the app:
+
+```
+ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
+```
+
+The key can also go in `.env`. Use is billed to that account, and the panel shows a running estimate for each chat. Your messages, and the comic details needed to answer them, are sent to Anthropic. Chats are kept only until you start a new one or restart the app.
+
+It uses Claude Opus 5.6, which requires 30-day data retention; if its safety checks stop a reply, another Claude model may answer instead. Set `COMICS_CHAT_MODEL` to use a different model.
+
+### Using your own assistant (MCP)
+
+`comics_mcp.py` is an [MCP](https://modelcontextprotocol.io) server that lets an assistant such as Claude search the collection, add, edit and delete comics, and find covers. The app must be running, because every change goes through it.
+
+- **Claude Code**: `.mcp.json` sets it up. Start a new session in this folder and approve the `comics` server when asked.
+- **Other MCP apps**: run `.venv/bin/python` with the full path to `comics_mcp.py`. Set `COMICS_APP_URL` if the app isn't at `http://127.0.0.1:5001`.
+
+Your assistant's own permission settings decide whether it asks before each change, so keep approval on for everything except searching. Each change first saves a copy of the collection in `backups/` (the latest 50 are kept), and the assistant can restore one.
+
+The app only accepts connections from this computer. Start it with `HOST=0.0.0.0` to open it to your network; it has no login, so anyone there could change the collection.
 
 ### Collection Value (eBay)
 

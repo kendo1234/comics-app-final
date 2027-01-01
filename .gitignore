@@ -69,6 +69,7 @@ comics_data.json
 comic_images.json
 comic_prices.json
 static/comic_thumbnails/
+/backups/
 
 # Documentation files (keep in repo for reference)
 # BULK_ADD_FEATURE.md

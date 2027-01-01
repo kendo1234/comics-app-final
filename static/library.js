@@ -459,6 +459,22 @@
     scrollTo(0, top);
   }
 
+  // The chat changed the collection: fetch it again and redraw in place
+  document.addEventListener("comics:changed", async (event) => {
+    event.preventDefault();
+    try {
+      comics = await api("", "GET");
+      comics.forEach(index);
+    } catch {
+      return toast("Reload the page to see the latest changes.");
+    }
+    fillFilters();
+    rerender();
+    const comic = openId === null ? null : find(openId);
+    if (comic) showComic(comic);
+    else if ($("panel").open) $("panel").close();
+  });
+
   // ---------- Menus ----------
   function closeMenus() {
     $("tileMenu").hidden = true;
