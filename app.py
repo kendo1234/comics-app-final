@@ -1,9 +1,12 @@
-from flask import Flask, render_template, request, jsonify, redirect, url_for, flash
+from flask import Flask, Response, render_template, request, jsonify, redirect, url_for, flash
 from comic_service import ComicService, Comic
 from comic_image_service import ComicImageService
+from collection_backup import CollectionBackup
 from collection_insights import build_series, dashboard_stats, find_series, related_series, series_slug, value_stats
 from comic_price_service import ComicPriceService
 import os
+
+import httpx2
 
 
 def load_local_env(filename='.env'):
@@ -52,6 +55,18 @@ comic_price_service = ComicPriceService(
     marketplace=os.environ.get('EBAY_MARKETPLACE_ID', 'EBAY_GB'),
     currency=os.environ.get('COMIC_PRICE_CURRENCY', 'GBP'),
 )
+
+collection_backup = CollectionBackup(os.environ.get('COMIC_BACKUP_DIR', 'backups'))
+
+
+def data_files():
+    return {
+        'comics.json': comic_service.json_file,
+        'comics.csv': comic_service.csv_file,
+        'images.json': comic_image_service.metadata_file,
+        'prices.json': comic_price_service.metadata_file,
+    }
+
 
 CURRENCY_SYMBOLS = {'GBP': '£', 'USD': '$', 'EUR': '€'}
 
@@ -298,16 +313,95 @@ def search():
 # API endpoints for potential future use
 @app.route('/api/comics')
 def api_get_comics():
-    """API endpoint to get all comics"""
-    comics = comic_service.get_all_comics()
-    return jsonify([{
-        'id': comic.id,
-        'title': comic.title,
-        'volume': comic.volume,
-        'volume_title': comic.volume_title,
-        'writer': comic.writer,
-        'artist': comic.artist
-    } for comic in comics])
+    """All comics with cover and value details; ?q= searches them"""
+    query = request.args.get('q', '').strip()
+    comics = comic_service.search_comics(query) if query else comic_service.get_all_comics()
+    return jsonify([card_for(comic) for comic in comics])
+
+
+@app.route('/api/comics', methods=['POST'])
+def api_add_comics():
+    """Add a list of comics; if any is incomplete or a duplicate, none are added"""
+    payload = request.get_json(silent=True)
+    items = payload.get('comics') if isinstance(payload, dict) else None
+    if not isinstance(items, list) or not items or not all(isinstance(item, dict) for item in items):
+        return jsonify({'error': 'Send a "comics" list with at least one comic.'}), 400
+    rows = [{name: str(item.get(name) or '').strip() for name in ADD_FIELDS} for item in items]
+    unfinished = [str(i) for i, row in enumerate(rows, start=1) if not is_complete(row)]
+    if unfinished:
+        return jsonify({'error': f'Title, volume, writer and artist are all needed. Check comic {", ".join(unfinished)}.'}), 400
+    try:
+        added = comic_service.add_multiple_comics(rows)
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
+    return jsonify([card_for(comic) for comic in added]), 201
+
+
+@app.route('/api/summary')
+def api_summary():
+    """Collection totals, plus each series with its count, value and missing volumes"""
+    comics, image_map, series_list = collection_overview()
+    stats = dashboard_stats(comics, series_list, image_map)
+    price_map = comic_price_service.get_map([comic.id for comic in comics])
+    value = value_stats(comics, series_list, price_map)
+    series_rows = []
+    for series in series_list:
+        amounts = [price_map[v['comic'].id]['amount'] for v in series['volumes'] if v['comic'].id in price_map]
+        series_rows.append({
+            'title': series['title'],
+            'volumes': series['count'],
+            'missing_volumes': series['missing'],
+            'writers': series['writers'],
+            'artists': series['artists'],
+            'value': round(sum(amounts), 2) if amounts else None,
+            'volumes_with_value': len(amounts),
+        })
+    return jsonify({
+        'volumes': stats['total_volumes'],
+        'series_count': stats['total_series'],
+        'without_cover': stats['total_volumes'] - stats['with_cover'],
+        'without_value': value['unpriced'],
+        'total_value': value['total'],
+        'average_value': value['average'],
+        'currency': comic_price_service.currency,
+        'top_writers': [{'name': r['label'], 'volumes': r['value']} for r in stats['top_writers']],
+        'top_artists': [{'name': r['label'], 'volumes': r['value']} for r in stats['top_artists']],
+        'series': series_rows,
+    })
+
+
+@app.route('/api/backups')
+def api_list_backups():
+    """Saved copies of the collection, newest first"""
+    return jsonify(collection_backup.list())
+
+
+@app.route('/api/backups', methods=['POST'])
+def api_create_backup():
+    """Save a copy of the collection as it is now"""
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({'error': 'Send JSON.'}), 400
+    return jsonify({'name': collection_backup.create(data_files(), str(payload.get('reason') or ''))}), 201
+
+
+@app.route('/api/backups/restore', methods=['POST'])
+def api_restore_backup():
+    """Put the whole collection back to a saved copy, saving the current one first"""
+    payload = request.get_json(silent=True)
+    name = str(payload.get('name') or '') if isinstance(payload, dict) else ''
+    if name not in [backup['name'] for backup in collection_backup.list()]:
+        return jsonify({'error': 'No backup with that name.'}), 404
+    undo = collection_backup.create(data_files(), f'restoring {name}')
+    try:
+        collection_backup.restore(name, data_files())
+    except ValueError as e:  # creating the undo copy can push out the oldest backup
+        return jsonify({'error': str(e)}), 409
+    comic_service.load_data()
+    comic_image_service.load_metadata()
+    comic_price_service.load()
+    return jsonify({'restored': name, 'undo': undo, 'volumes': len(comic_service.get_all_comics())})
+
 
 @app.route('/api/comics/<int:comic_id>')
 def api_get_comic(comic_id):
@@ -496,6 +590,72 @@ def api_bulk_lookup_prices():
     return jsonify(results)
 
 
+# Imported late so that settings in .env are already loaded
+import comics_mcp
+from comics_chat import Chat, ChatBusy, StaleDecision
+
+# In here the collection's tools call this app directly instead of over the network
+comics_mcp.client = httpx2.Client(transport=httpx2.WSGITransport(app=app), base_url='http://localhost')
+chat = Chat()
+
+
+def chat_stream(start):
+    try:
+        return Response(start(), mimetype='application/x-ndjson', headers={'Cache-Control': 'no-store'})
+    except ChatBusy:
+        return jsonify({'error': 'Still working on the last reply. Try again in a moment.'}), 409
+    except StaleDecision:
+        return jsonify({'error': 'That change is no longer waiting for approval.'}), 409
+
+
+@app.route('/api/chat')
+def api_chat():
+    """The conversation so far"""
+    return jsonify(chat.state())
+
+
+@app.route('/api/chat', methods=['DELETE'])
+def api_new_chat():
+    """Forget the conversation and start again"""
+    try:
+        chat.reset()
+    except ChatBusy:
+        return jsonify({'error': 'Still working on the last reply. Try again in a moment.'}), 409
+    return jsonify(chat.state())
+
+
+@app.route('/api/chat/messages', methods=['POST'])
+def api_chat_message():
+    """Send a message; the reply streams back as one JSON event per line"""
+    payload = request.get_json(silent=True)
+    text = payload.get('text') if isinstance(payload, dict) else None
+    if not isinstance(text, str) or not text.strip() or len(text) > 8000:
+        return jsonify({'error': 'Write a message of up to 8,000 characters.'}), 400
+    return chat_stream(lambda: chat.send(text.strip()))
+
+
+@app.route('/api/chat/decisions', methods=['POST'])
+def api_chat_decisions():
+    """Approve or decline every waiting change, by id; the reply then carries on streaming"""
+    payload = request.get_json(silent=True)
+    decisions = payload.get('decisions') if isinstance(payload, dict) else None
+    if not isinstance(decisions, dict) or not all(isinstance(v, bool) for v in decisions.values()):
+        return jsonify({'error': 'Send a decision for each change.'}), 400
+    return chat_stream(lambda: chat.decide(decisions))
+
+
+@app.route('/api/chat/events')
+def api_chat_events():
+    """Pick up the reply being written, for a page opened part-way through it"""
+    return chat_stream(chat.follow)
+
+
+@app.route('/api/chat/stop', methods=['POST'])
+def api_chat_stop():
+    chat.stop()
+    return jsonify({'success': True})
+
+
 @app.route('/api/search-suggestions')
 def api_search_suggestions():
     """API endpoint to get search suggestions"""
@@ -538,4 +698,9 @@ if __name__ == '__main__':
     if not os.path.exists('templates'):
         os.makedirs('templates')
     
-    app.run(debug=True, host='0.0.0.0', port=int(os.environ.get('PORT', '5001')))
+    # Only this computer can connect; set HOST=0.0.0.0 to open it to your network
+    host = os.environ.get('HOST', '127.0.0.1')
+    if host == '127.0.0.1':
+        # Refuse other names for this computer, which a website could use to get at the app through the browser
+        app.config['TRUSTED_HOSTS'] = ['localhost', '127.0.0.1']
+    app.run(debug=True, host=host, port=int(os.environ.get('PORT', '5001')))

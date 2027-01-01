@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "comics": {
+      "command": ".venv/bin/python",
+      "args": ["comics_mcp.py"]
+    }
+  }
+}

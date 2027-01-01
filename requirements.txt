@@ -1,3 +1,5 @@
 pandas>=2.0.0
 flask>=3.0.0
 pytest>=8.0.0
+mcp>=2.4,<3
+anthropic>=2.25,<3
