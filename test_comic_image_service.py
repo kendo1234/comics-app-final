@@ -1,4 +1,5 @@
 import json
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 
@@ -24,37 +25,131 @@ def test_load_missing_metadata_starts_empty(tmp_path):
     assert service.get_metadata_map([1]) == {}
 
 
-def test_lookup_candidates_from_comic_vine_response(tmp_path):
-    payload = {
-        "status_code": 1,
-        "results": [
-            {
-                "id": 123,
-                "name": "Saga",
-                "image": {"small_url": "https://example.com/saga.jpg"},
-                "site_detail_url": "https://comicvine.gamespot.com/saga/123/",
-            },
-            {"id": 456, "name": "No Image"},
-        ],
-    }
+def comic_vine_service(tmp_path, search, issues=None):
+    """Service whose Comic Vine returns fixed search results and issues per series."""
+    requests = []
 
     def opener(request, timeout):
         assert "comicvine.gamespot.com" in request.full_url
-        assert timeout == 8
-        return FakeResponse(payload=payload)
+        requests.append(request.full_url)
+        url = urlparse(request.full_url)
+        results = search
+        if url.path.startswith("/api/issues"):
+            series_id = parse_qs(url.query)["filter"][0].split(":")[1]
+            results = (issues or {}).get(int(series_id), [])
+        return FakeResponse(payload={"status_code": 1, "results": results})
 
     service = ComicImageService(
         metadata_file=str(tmp_path / "images.json"),
         comic_vine_api_key="test-key",
         opener=opener,
     )
+    return service, requests
 
-    candidates = service.lookup_candidates(Comic("Saga", "1", "Writer", "Artist", 1))
 
-    assert len(candidates) == 1
+def entry(item_id, name, number=None, series=None, **extra):
+    item = {"id": item_id, "name": name, "image": {"small_url": f"https://example.com/{item_id}.jpg"}, **extra}
+    if number:
+        item["issue_number"] = number
+    if series:
+        item["volume"] = {"name": series}
+    return item
+
+
+def test_numbered_volume_uses_collected_edition_of_the_right_series(tmp_path):
+    service, _ = comic_vine_service(
+        tmp_path,
+        search=[entry(9, "Runaways by Brian K. Vaughan"), entry(1, "Saga"), entry(2, "Saga")],
+        issues={
+            9: [entry(90, "Volume 2", "2")],
+            1: [entry(10, None, "2")],  # single issues
+            2: [entry(20, "Volume One", "1"), entry(21, "Volume Two", "2 ")],
+        },
+    )
+
+    candidates = service.lookup_candidates(Comic("Saga", "2", "Brian K. Vaughan", "Fiona Staples", 1))
+
+    assert [c.provider_item_id for c in candidates] == ["21"]
     assert candidates[0].provider == "comic_vine"
-    assert candidates[0].thumbnail_url == "https://example.com/saga.jpg"
+    assert candidates[0].thumbnail_url == "https://example.com/21.jpg"
     assert candidates[0].cache_permission == "provider-hosted"
+
+
+def test_numbered_volume_prefers_english_edition(tmp_path):
+    service, _ = comic_vine_service(
+        tmp_path,
+        search=[
+            entry(1, "Berserk", publisher={"name": "Hakusensha"}),
+            entry(2, "Berserk", publisher={"name": "Dark Horse Comics"}),
+        ],
+        issues={1: [entry(10, "Vol. 1", "1")], 2: [entry(20, "Vol. 1", "1")]},
+    )
+
+    candidates = service.lookup_candidates(Comic("Berserk", "1", "Kentaro Miura", "Kentaro Miura", 1))
+
+    assert candidates[0].provider_item_id == "20"
+
+
+def test_named_volume_ignores_single_issues_and_other_series(tmp_path):
+    service, _ = comic_vine_service(
+        tmp_path,
+        search=[
+            entry(1, "Lockdown", "1", "Daredevil by Chip Zdarsky"),
+            entry(2, "Failsafe: Part One", "125", "Batman"),
+            entry(3, "Vol. 1: Failsafe", "1", "Batman"),
+        ],
+    )
+
+    candidates = service.lookup_candidates(Comic("Batman", "Failsafe", "Chip Zdarsky", "Jorge Jimenez", 1))
+
+    assert [c.provider_item_id for c in candidates] == ["3"]
+
+
+def test_named_volume_matches_spelled_out_volume_number(tmp_path):
+    service, _ = comic_vine_service(
+        tmp_path,
+        search=[
+            entry(1, "Old English", "12", "Once & Future"),
+            entry(2, "Volume Two: Old English", "2", "Once & Future"),
+        ],
+    )
+
+    candidates = service.lookup_candidates(Comic("Once and Future", "Old English", "Kieron Gillen", "Dan Mora", 1))
+
+    assert [c.provider_item_id for c in candidates] == ["2"]
+
+
+def test_lookup_returns_nothing_without_a_confident_match(tmp_path):
+    service, _ = comic_vine_service(tmp_path, search=[entry(9, "Runaways by Brian K. Vaughan")])
+
+    assert service.lookup_candidates(Comic("Saga", "1", "Brian K. Vaughan", "Fiona Staples", 1)) == []
+
+
+def test_lookup_rejects_series_with_extra_words(tmp_path):
+    service, _ = comic_vine_service(
+        tmp_path,
+        search=[entry(1, "Monster × Monster"), entry(2, "Monster: The Perfect Edition")],
+        issues={1: [entry(10, "Vol. 1", "1")], 2: [entry(20, "Volume 1", "1")]},
+    )
+
+    candidates = service.lookup_candidates(Comic("Monster", "1", "Naoki Urasawa", "Naoki Urasawa", 1))
+
+    assert [c.provider_item_id for c in candidates] == ["20"]
+
+
+def test_bulk_lookup_shares_requests_between_volumes_of_a_series(tmp_path):
+    service, requests = comic_vine_service(
+        tmp_path,
+        search=[entry(2, "Saga")],
+        issues={2: [entry(20 + n, f"Volume {n}", str(n)) for n in range(1, 4)]},
+    )
+    comics = [Comic("Saga", str(n), "Brian K. Vaughan", "Fiona Staples", n) for n in range(1, 4)]
+
+    results = service.bulk_lookup_and_select(comics)
+
+    assert results["summary"]["selected"] == 3
+    assert [service.get_metadata(n).provider_item_id for n in range(1, 4)] == ["21", "22", "23"]
+    assert len(requests) == 2
 
 
 def test_lookup_requires_comic_vine_key(tmp_path):

@@ -1,0 +1,25 @@
+{# Pieces shared by the Home and series pages #}
+{% macro cover(url, fallback) %}
+<span class="cover {{ 'cover-empty' if not url }}">{% if url %}<img src="{{ url }}" alt="" loading="lazy" />{% else %}{{ fallback }}{% endif %}</span>
+{% endmacro %}
+
+{% macro series_tile(series, shared=none) %}
+<a class="cover-link series-tile" href="{{ url_for('series_detail', slug=series.slug) }}"
+   data-title="{{ series.title|lower }}" data-count="{{ series.count }}" data-recent="{{ series.latest_id }}"
+   data-search="{{ (series.title ~ ' ' ~ series.writers|join(' ') ~ ' ' ~ series.artists|join(' '))|lower }}">
+  <span class="stack {{ 'is-stacked' if series.count > 1 }}">{{ cover(series.covers[0] if series.covers, series.title) }}</span>
+  <span class="tile-text">
+    <span class="tile-title">{{ series.title }}</span>
+    <span class="tile-volume">{% if shared %}{{ shared|join(', ') }}{% else %}{{ series.count }} volume{{ 's' if series.count != 1 }}{% if series.missing %}, {{ series.missing|length }} missing{% endif %}{% endif %}</span>
+  </span>
+</a>
+{% endmacro %}
+
+{% macro bar_list(rows, kind, is_money=false) %}
+<ol class="bars">
+  {% for row in rows %}
+  <li><a class="bar" href="{{ url_for('series_detail', slug=row.slug) if kind == 'series' else url_for('search', q=row.label) }}">
+    <span class="bar-label">{{ row.label }}</span><span class="bar-track"><span style="width: {{ row.pct }}%"></span></span><span class="bar-value">{{ row.value|money(true) if is_money else row.value }}</span></a></li>
+  {% endfor %}
+</ol>
+{% endmacro %}

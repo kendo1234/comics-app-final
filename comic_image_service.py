@@ -8,6 +8,11 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
+from comic_matcher import find_numbered, parse_comic, rank_named, rank_series
+
+# Each series checked costs one request against Comic Vine's hourly limit
+MAX_SERIES_CHECKED = 4
+
 
 @dataclass
 class ImageCandidate:
@@ -54,6 +59,8 @@ class ComicImageService:
         self.timeout = timeout
         self.opener = opener or urlopen
         self.images: Dict[int, ComicImageMetadata] = {}
+        # Only set during a bulk lookup, so volumes of one series share requests
+        self._response_cache: Optional[Dict] = None
         self.load_metadata()
 
     def load_metadata(self):
@@ -110,22 +117,60 @@ class ComicImageService:
         }
 
     def lookup_candidates(self, comic) -> List[ImageCandidate]:
+        """Find covers whose series and volume both match the comic, best first."""
         if not self.provider_enabled:
             raise ValueError("Image provider is disabled.")
         if not self.comic_vine_api_key:
             raise ValueError("Comic Vine API key is not configured.")
 
-        query = self._build_query(comic)
-        params = {
-            "api_key": self.comic_vine_api_key,
-            "format": "json",
-            "query": query,
-            "resources": "issue,volume",
-            "field_list": "id,name,issue_number,volume,image,site_detail_url,resource_type",
-            "limit": 10,
-        }
-        url = f"https://comicvine.gamespot.com/api/search/?{urlencode(params)}"
-        request = Request(url, headers={"User-Agent": "ComicsApp/1.0"})
+        target = parse_comic(comic)
+        items = self._find_matches(target, target.query)
+        if not items and comic.writer:
+            # Short titles such as "Monster" need the writer to surface the right series
+            writer = comic.writer.split(",")[0].strip()
+            items = self._find_matches(target, f"{target.query} {writer}")
+
+        candidates = [self._candidate_from_comic_vine_item(item) for item in items]
+        return [candidate for candidate in candidates if candidate]
+
+    def _find_matches(self, target, query: str) -> List[Dict]:
+        if target.number:
+            return self._find_numbered_volume(target, query)
+        return rank_named(target, self._search_comic_vine(query, "issue,volume"))
+
+    def _find_numbered_volume(self, target, query: str) -> List[Dict]:
+        series = rank_series(target, self._search_comic_vine(query, "volume"))
+        for item in series[:MAX_SERIES_CHECKED]:
+            issues = self._comic_vine_get(
+                "issues",
+                filter=f"volume:{item['id']}",
+                field_list="id,name,issue_number,volume,image,site_detail_url",
+                limit=100,
+            )
+            match = find_numbered(target, issues)
+            if match:
+                return [match]
+        return []
+
+    def _search_comic_vine(self, query: str, resources: str) -> List[Dict]:
+        return self._comic_vine_get(
+            "search",
+            query=query,
+            resources=resources,
+            field_list="id,name,issue_number,volume,image,site_detail_url,resource_type,count_of_issues,publisher",
+            limit=25,
+        )
+
+    def _comic_vine_get(self, path: str, **params) -> List[Dict]:
+        cache_key = (path, tuple(sorted(params.items())))
+        if self._response_cache is not None and cache_key in self._response_cache:
+            return self._response_cache[cache_key]
+
+        query = urlencode({"api_key": self.comic_vine_api_key, "format": "json", **params})
+        request = Request(
+            f"https://comicvine.gamespot.com/api/{path}/?{query}",
+            headers={"User-Agent": "ComicsApp/1.0"},
+        )
 
         try:
             response = self.opener(request, timeout=self.timeout)
@@ -141,12 +186,10 @@ class ComicImageService:
             message = payload.get("error") or "Comic Vine returned an unsuccessful response."
             raise ValueError(message)
 
-        candidates = []
-        for item in payload.get("results", []):
-            candidate = self._candidate_from_comic_vine_item(item)
-            if candidate:
-                candidates.append(candidate)
-        return candidates
+        results = payload.get("results") or []
+        if self._response_cache is not None:
+            self._response_cache[cache_key] = results
+        return results
 
     def select_candidate(self, comic_id: int, candidate_data: Dict) -> ComicImageMetadata:
         candidate = self._candidate_from_payload(candidate_data)
@@ -213,6 +256,13 @@ class ComicImageService:
         }
 
     def bulk_lookup_and_select(self, comics: List, skip_existing: bool = True) -> Dict:
+        self._response_cache = {}
+        try:
+            return self._bulk_lookup_and_select(comics, skip_existing)
+        finally:
+            self._response_cache = None
+
+    def _bulk_lookup_and_select(self, comics: List, skip_existing: bool) -> Dict:
         results = {
             "selected": [],
             "skipped": [],
@@ -261,18 +311,6 @@ class ComicImageService:
             "total": len(comics),
         }
         return results
-
-    def _build_query(self, comic) -> str:
-        parts = [comic.title]
-        if comic.volume:
-            parts.append(str(comic.volume))
-        volume_title = getattr(comic, "volume_title", "")
-        if volume_title:
-            parts.append(volume_title)
-        for creator in (comic.writer, comic.artist):
-            if creator and creator.lower() not in " ".join(parts).lower():
-                parts.append(creator)
-        return " ".join(parts)
 
     def _candidate_from_comic_vine_item(self, item: Dict) -> Optional[ImageCandidate]:
         image = item.get("image") or {}

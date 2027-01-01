@@ -141,20 +141,19 @@ def test_set_manual_rejects_bad_values(tmp_path):
         raise AssertionError(f"accepted {bad!r}")
 
 
-def test_price_api_and_edit_form(monkeypatch, tmp_path):
+def test_price_api_and_edit_link(monkeypatch, tmp_path):
     client, _ = configure_test_app(monkeypatch, tmp_path)
 
     assert client.put("/api/comics/1/price", json={"amount": "12.5"}).get_json()["amount"] == 12.5
     assert client.put("/api/comics/1/price", json={"amount": "x"}).status_code == 400
     assert client.put("/api/comics/99/price", json={"amount": 1}).status_code == 404
 
-    client.post("/edit/1", data={"title": "Saga", "volume": "1", "writer": "Brian K. Vaughan",
-                                 "artist": "Fiona Staples", "price": "20", "original_price": "12.50"})
-    assert app_module.comic_price_service.get(1).amount == 20.0
-
-    client.post("/edit/1", data={"title": "Saga", "volume": "1", "writer": "Brian K. Vaughan",
-                                 "artist": "Fiona Staples", "price": "", "original_price": "20.00"})
+    assert client.delete("/api/comics/1/price").status_code == 200
     assert app_module.comic_price_service.get(1) is None
+
+    # Editing now lives in the library's side panel; old links lead there
+    assert client.get("/edit/1").headers["Location"].endswith("/comics?comic=1&edit=1")
+    assert client.get("/edit/99").headers["Location"].endswith("/comics")
 
 
 def test_home_shows_value_and_ebay_setup_hint(monkeypatch, tmp_path):

@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Add comics - Comic Collection Manager{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='add.css') }}" />{% endblock %}
+{% macro fields(row, suffix='', required=true) %}
+<div class="fields">
+  {% for name, label, hint in [('title', 'Title', ''), ('volume', 'Volume', ''), ('volume_title', 'Volume title', 'Optional'), ('writer', 'Writer', ''), ('artist', 'Artist', '')] %}
+  <label class="field field-{{ name }}">{{ label }}
+    <input class="input" name="{{ name }}{{ suffix }}" value="{{ row.get(name, '') }}" placeholder="{{ hint }}" {{ 'required' if required and name != 'volume_title' }} {% if name in ('title', 'writer', 'artist') %}list="known-{{ name }}"{% endif %} autocomplete="off" />
+  </label>
+  {% endfor %}
+</div>
+{% endmacro %}
+{% block content %}
+<div class="add-page">
+  <h1>Add comics</h1>
+  <nav class="tabs" aria-label="Ways to add">
+    {% for key, label, endpoint in [('one', 'One comic', 'add_comic'), ('several', 'Several', 'add_multiple_comics'), ('json', 'Paste JSON', 'add_json_comics')] %}
+    <a href="{{ url_for(endpoint) }}" {% if mode == key %}aria-current="page"{% endif %}>{{ label }}</a>
+    {% endfor %}
+  </nav>
+
+  <form method="post" id="addForm">
+    {% if mode == 'one' %}
+    {{ fields(request.form) }}
+    <div class="row"><button class="button button-primary">Add comic</button></div>
+
+    {% elif mode == 'several' %}
+    <div id="rows">
+      {% for row in rows %}
+      <fieldset class="comic-row">
+        <legend>Comic {{ loop.index }}</legend>
+        {{ fields(row, '_%d' % loop.index0) }}
+        <button type="button" class="link-btn" data-remove>Remove</button>
+      </fieldset>
+      {% endfor %}
+    </div>
+    <div class="row">
+      <button class="button button-primary">Add all</button>
+      <button type="button" class="button" id="anotherRow">Another comic</button>
+    </div>
+    <p class="hint">A new row copies the title, writer and artist, and moves the volume on by one.</p>
+
+    {% else %}
+    <label class="field">Comics as JSON
+      <textarea class="input" name="json_payload" rows="16" spellcheck="false" required placeholder='[
+  {"title": "Saga", "volume": "1", "writer": "Brian K. Vaughan", "artist": "Fiona Staples"}
+]'>{{ request.form.get('json_payload', '') }}</textarea>
+      <small>A list of comics, each with <code>title</code>, <code>volume</code>, <code>writer</code> and <code>artist</code>. <code>volume_title</code> is optional.</small>
+    </label>
+    <div class="row"><button class="button button-primary">Import comics</button></div>
+    {% endif %}
+  </form>
+</div>
+{% for name, values in known.items() %}
+<datalist id="known-{{ name }}">{% for v in values %}<option value="{{ v }}"></option>{% endfor %}</datalist>
+{% endfor %}
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='add.js') }}"></script>{% endblock %}

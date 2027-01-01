@@ -1,0 +1,28 @@
+/* Add page */
+.add-page { max-width: 720px; margin: 0 auto; }
+.add-page h1 { font-size: 1.7rem; margin: 10px 0 14px; }
+.tabs { display: flex; gap: 22px; margin-bottom: 24px; border-bottom: 1px solid var(--lib-line); }
+.tabs a { padding: 10px 0; color: var(--lib-muted); text-decoration: none; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.tabs a:hover { color: var(--lib-text); }
+.tabs a[aria-current] { color: var(--lib-text); font-weight: 600; border-color: var(--lib-accent); }
+
+.add-page form { display: grid; gap: 20px; }
+.fields { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px; }
+.field-title { grid-column: 1 / -1; }
+.field-volume { grid-column: span 2; }
+.field-volume_title { grid-column: span 4; }
+.field-writer, .field-artist { grid-column: span 3; }
+textarea.input { font-family: ui-monospace, Menlo, monospace; font-size: 0.88rem; line-height: 1.5; resize: vertical; }
+
+#rows { display: grid; gap: 28px; }
+.comic-row { position: relative; min-width: 0; border: 0; border-top: 1px solid var(--lib-line); padding-top: 16px; }
+.comic-row:first-child { border-top: 0; padding-top: 0; }
+.comic-row legend { float: left; width: 100%; margin-bottom: 12px; font-weight: 700; }
+.comic-row .fields { clear: both; }
+.comic-row [data-remove] { position: absolute; top: 14px; right: 0; }
+.comic-row:first-child [data-remove] { top: 0; }
+.comic-row:only-child [data-remove] { display: none; }
+
+@media (max-width: 520px) {
+  .field-writer, .field-artist { grid-column: 1 / -1; }
+}
