@@ -1,3 +1,5 @@
+import json
+
 from comic_image_service import ComicImageMetadata
 from comic_price_service import ComicPriceService
 from comic_service import Comic, ComicService
@@ -202,3 +204,45 @@ def test_bulk_image_search_endpoint(monkeypatch, tmp_path):
     payload = response.get_json()
     assert payload["summary"]["selected"] == 1
     assert payload["summary"]["total"] == 1
+
+
+def test_library_page_carries_the_collection_and_search(monkeypatch, tmp_path):
+    client, _ = configure_test_app(monkeypatch, tmp_path)
+    app_module.comic_service.add_comic("</script><b>Odd", "2", "A", "B")
+
+    html = client.get("/search?q=fiona").get_data(as_text=True)
+    data = json.loads(html.split('type="application/json">')[1].split("</script>")[0])
+
+    assert 'value="fiona"' in html
+    assert [card["title"] for card in data["comics"]] == ["Saga", "</script><b>Odd"]
+    assert data["comics"][0]["series_slug"] == "saga"
+    assert data["comics"][0]["amount"] is None
+    assert client.get("/search?q=").status_code == 302
+
+
+def test_update_comic_endpoint(monkeypatch, tmp_path):
+    client, _ = configure_test_app(monkeypatch, tmp_path)
+    app_module.comic_service.add_comic("Saga", "2", "Brian K. Vaughan", "Fiona Staples")
+    details = {"title": "Saga", "volume": "3", "writer": "BKV", "artist": "FS", "volume_title": "Three"}
+
+    updated = client.put("/api/comics/1", json=details)
+
+    assert updated.status_code == 200
+    assert updated.get_json()["volume_title"] == "Three"
+    assert app_module.comic_service.get_comic_by_id(1).volume == "3"
+    assert client.put("/api/comics/1", json={**details, "volume": "2"}).status_code == 400  # duplicate
+    assert client.put("/api/comics/1", json={**details, "writer": " "}).status_code == 400
+    assert client.put("/api/comics/99", json=details).status_code == 404
+
+
+def test_deleting_a_comic_also_removes_its_cover_and_value(monkeypatch, tmp_path):
+    client, images = configure_test_app(monkeypatch, tmp_path)
+    client.post("/api/comics/1/image/manual", json={"image_url": "https://example.com/manual.jpg"})
+    client.put("/api/comics/1/price", json={"amount": 5})
+
+    assert client.delete("/api/comics/1").status_code == 200
+
+    assert app_module.comic_service.get_all_comics() == []
+    assert images.get_metadata(1) is None
+    assert app_module.comic_price_service.get(1) is None
+    assert client.delete("/api/comics/1").status_code == 404

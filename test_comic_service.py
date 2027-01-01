@@ -157,6 +157,21 @@ class TestComicService:
         results = service.search_comics("nonexistent")
         assert len(results) == 0
     
+    def test_search_comics_by_volume(self, service):
+        """Test searching by volume name, volume number and volume title"""
+        service.add_comic("Batman", "Dark Patterns", "Dan Watters", "Hayden Sherman")
+        service.add_comic("Invincible", "1", "Robert Kirkman", "Cory Walker", "Family Matters")
+        service.add_comic("Invincible", "10", "Robert Kirkman", "Ryan Ottley")
+        
+        def volumes(query):
+            return [comic.volume for comic in service.search_comics(query)]
+        
+        assert volumes("dark patterns") == ["Dark Patterns"]
+        assert volumes("batman patterns") == ["Dark Patterns"]
+        assert volumes("family matters") == ["1"]
+        assert volumes("invincible 1") == ["1"]
+        assert volumes("batman family") == []
+    
     def test_save_and_load_json(self, service, temp_files):
         """Test saving to and loading from JSON"""
         excel_file, json_file = temp_files

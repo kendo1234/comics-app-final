@@ -253,15 +253,29 @@ class ComicService:
         return False
     
     def search_comics(self, query: str) -> List[Comic]:
-        """Search comics by title, writer, or artist"""
-        query = query.lower()
-        results = []
-        for comic in self.comics:
-            if (query in comic.title.lower() or 
-                query in comic.writer.lower() or 
-                query in comic.artist.lower()):
-                results.append(comic)
-        return results
+        """Search comics by title, volume, volume title, writer, or artist.
+
+        Every word must match, but words can match different fields, so
+        "batman failsafe" finds the Failsafe volume of Batman.
+        """
+        terms = query.lower().split()
+        if not terms:
+            return []
+        return [
+            comic for comic in self.comics
+            if all(self._matches_term(comic, term) for term in terms)
+        ]
+
+    @staticmethod
+    def _matches_term(comic: Comic, term: str) -> bool:
+        volume = comic.volume.strip().lower()
+        # Plain volume numbers must match exactly, so "1" doesn't find volume 10
+        if term == volume:
+            return True
+        fields = [comic.title, comic.writer, comic.artist, comic.volume_title or '']
+        if not volume.isdigit():
+            fields.append(volume)
+        return any(term in field.lower() for field in fields)
     
     def export_to_csv(self, filename: str = None):
         """Export all comics to CSV file"""

@@ -1,3 +1,4 @@
+import app as app_module
 from comic_service import Comic
 from collection_insights import (
     build_series,
@@ -80,7 +81,7 @@ def test_home_page_shows_dashboard_shelf_and_links(monkeypatch, tmp_path):
     response = client.get("/")
 
     assert response.status_code == 200
-    for text in (b"Shelf", b"Collection insights", b"/series/saga", b"Add JSON", b"/comics"):
+    for text in (b"Shelf", b"Collection insights", b"/series/saga", b"/add", b"/comics"):
         assert text in response.data
 
 
@@ -93,3 +94,27 @@ def test_series_page_and_unknown_series(monkeypatch, tmp_path):
 
     missing = client.get("/series/not-a-series")
     assert missing.status_code == 302
+
+
+def test_add_pages_save_comics_and_keep_input_on_errors(monkeypatch, tmp_path):
+    client, _ = configure_test_app(monkeypatch, tmp_path)
+    titles = lambda: [(c.title, c.volume, c.volume_title) for c in app_module.comic_service.get_all_comics()]
+    creators = {"writer": "W", "artist": "A"}
+
+    for path in ("/add", "/add-multiple", "/add-json"):
+        assert b"Add comics" in client.get(path).data
+
+    client.post("/add", data={"title": "Bone", "volume": "1", "volume_title": "Out from Boneville", **creators})
+    assert ("Bone", "1", "Out from Boneville") in titles()
+
+    # Gaps in the numbering are fine, and an unfinished row stops the save without losing anything
+    rows = {"title_0": "Bone", "volume_0": "2", "writer_0": "W", "artist_0": "A",
+            "title_2": "Bone", "volume_2": "", "writer_2": "W", "artist_2": "A"}
+    html = client.post("/add-multiple", data=rows).get_data(as_text=True)
+    assert "Check comic 2" in html and 'name="volume_0" value="2"' in html
+    assert ("Bone", "2", "") not in titles()
+    client.post("/add-multiple", data={**rows, "volume_2": "3", "volume_title_2": "Eyes of the Storm"})
+    assert {("Bone", "2", ""), ("Bone", "3", "Eyes of the Storm")} <= set(titles())
+
+    html = client.post("/add-json", data={"json_payload": "nope"}).get_data(as_text=True)
+    assert ">nope</textarea>" in html

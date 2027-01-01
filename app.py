@@ -1,8 +1,8 @@
 from flask import Flask, render_template, request, jsonify, redirect, url_for, flash
 from comic_service import ComicService, Comic
 from comic_image_service import ComicImageService
-from collection_insights import build_series, dashboard_stats, find_series, related_series, value_stats
-from comic_price_service import ComicPriceService, parse_amount
+from collection_insights import build_series, dashboard_stats, find_series, related_series, series_slug, value_stats
+from comic_price_service import ComicPriceService
 import os
 
 
@@ -73,52 +73,67 @@ def money_filter(value, whole=False):
     return f"{symbol}{value:,.0f}" if whole else f"{symbol}{value:,.2f}"
 
 
-def sort_comics(comics, sort_by, sort_order):
-    reverse = sort_order == 'desc'
-    if sort_by == 'title':
-        comics.sort(key=lambda x: x.title.lower(), reverse=reverse)
-    elif sort_by == 'writer':
-        comics.sort(key=lambda x: x.writer.lower(), reverse=reverse)
-    elif sort_by == 'artist':
-        comics.sort(key=lambda x: x.artist.lower(), reverse=reverse)
-    elif sort_by == 'volume':
-        comics.sort(key=lambda x: int(x.volume) if x.volume.isdigit() else 0, reverse=reverse)
-    return comics
+@app.template_filter('volume_label')
+def volume_label_filter(comic):
+    """'Vol. 2: Abomination'; named volumes such as 'Failsafe' need no prefix. Matches volumeLabel in library.js."""
+    volume = str(comic.volume).strip()
+    label = f'Vol. {volume}' if volume[:1].isdigit() else volume
+    return f'{label}: {comic.volume_title}' if comic.volume_title else label
 
 
-def render_comic_collection(comics, sort_by, sort_order, page, search_query=None, view_mode='grid'):
-    per_page = 50
-    sort_comics(comics, sort_by, sort_order)
+def comic_card(comic, image=None, price=None):
+    """Everything the library page needs to show one comic."""
+    image = image or {}
+    price = price or {}
+    return {
+        'id': comic.id,
+        'title': comic.title.strip(),
+        'volume': comic.volume.strip(),
+        'volume_title': (comic.volume_title or '').strip(),
+        'writer': comic.writer.strip(),
+        'artist': comic.artist.strip(),
+        'series_slug': series_slug(comic.title),
+        'thumbnail_url': image.get('thumbnail_url') or '',
+        'provider_item_url': image.get('provider_item_url') or '',
+        'attribution_label': image.get('attribution_label') or '',
+        'amount': price.get('amount'),
+        'price_source': price.get('source') or '',
+        'sample_size': price.get('sample_size') or 0,
+    }
 
-    total_comics = len(comics)
-    total_pages = (total_comics + per_page - 1) // per_page
-    if total_pages and page > total_pages:
-        page = total_pages
-    if page < 1:
-        page = 1
 
-    start_idx = (page - 1) * per_page
-    end_idx = start_idx + per_page
-    paginated_comics = comics[start_idx:end_idx]
-    image_metadata = comic_image_service.get_metadata_map([comic.id for comic in paginated_comics])
+def card_for(comic):
+    image = comic_image_service.get_metadata(comic.id)
+    price = comic_price_service.get(comic.id)
+    return comic_card(
+        comic,
+        comic_image_service.to_public_dict(image) if image else None,
+        comic_price_service.to_public_dict(price) if price else None,
+    )
 
+
+def render_library(search_query=''):
+    """The whole collection in one page; static/library.js searches, filters and sorts it"""
+    comics = comic_service.get_all_comics()
+    ids = [comic.id for comic in comics]
+    image_map = comic_image_service.get_metadata_map(ids)
+    price_map = comic_price_service.get_map(ids)
     return render_template(
         'index.html',
-        comics=paginated_comics,
-        image_metadata=image_metadata,
+        cards=[comic_card(c, image_map.get(c.id), price_map.get(c.id)) for c in comics],
         search_query=search_query,
-        sort_by=sort_by,
-        sort_order=sort_order,
-        view_mode=view_mode,
-        page=page,
-        total_pages=total_pages,
-        total_comics=total_comics,
-        has_prev=page > 1,
-        has_next=page < total_pages,
-        prev_page=page - 1 if page > 1 else None,
-        next_page=page + 1 if page < total_pages else None,
-        per_page=per_page
+        currency=comic_price_service.currency,
+        ebay_configured=comic_price_service.ebay_configured,
     )
+
+
+def remove_comic(comic_id):
+    """Delete a comic with its cover and value, so a later comic can't inherit them"""
+    if not comic_service.delete_comic(comic_id):
+        return False
+    comic_price_service.remove(comic_id)
+    comic_image_service.remove_image(comic_id)
+    return True
 
 
 def comic_not_found_response():
@@ -172,168 +187,98 @@ def series_detail(slug):
 
 @app.route('/comics')
 def index():
-    """Main page showing all comics"""
-    sort_by = request.args.get('sort', 'title')  # Default sort by title
-    sort_order = request.args.get('order', 'asc')  # Default ascending order
-    page = int(request.args.get('page', 1))  # Default to page 1
-    view_mode = request.args.get('view', 'grid')
-    
+    """Library page showing all comics"""
+    return render_library()
+
+
+ADD_FIELDS = ('title', 'volume', 'volume_title', 'writer', 'artist')
+
+
+def render_add(mode, rows=None):
+    """The add page; each tab posts to its own route"""
     comics = comic_service.get_all_comics()
-    return render_comic_collection(comics, sort_by, sort_order, page, view_mode=view_mode)
+    known = {name: sorted({getattr(comic, name) for comic in comics}) for name in ('title', 'writer', 'artist')}
+    return render_template('add.html', mode=mode, rows=rows or [{}], known=known)
+
+
+def is_complete(row):
+    return all(row[name] for name in ADD_FIELDS if name != 'volume_title')
+
+
+def added_response(message):
+    flash(message, 'success')
+    return redirect(url_for('index', sort='added'))
+
 
 @app.route('/add', methods=['GET', 'POST'])
 def add_comic():
     """Add a new comic"""
     if request.method == 'POST':
-        title = request.form.get('title', '').strip()
-        volume = request.form.get('volume', '').strip()
-        writer = request.form.get('writer', '').strip()
-        artist = request.form.get('artist', '').strip()
-        volume_title = request.form.get('volume_title', '').strip()
-        
-        if not all([title, volume, writer, artist]):
-            flash('All fields are required!', 'error')
-            return render_template('add_comic.html')
-        
+        row = {name: request.form.get(name, '').strip() for name in ADD_FIELDS}
+        if not is_complete(row):
+            flash('Title, volume, writer and artist are all needed.', 'error')
+            return render_add('one')
         try:
-            comic = comic_service.add_comic(title, volume, writer, artist, volume_title)
-            flash(f'Comic "{title}" added successfully!', 'success')
-            return redirect(url_for('index'))
+            comic_service.add_comic(**row)
+            return added_response(f'Added {row["title"]}, volume {row["volume"]}.')
         except ValueError as e:
             flash(str(e), 'error')
-            return render_template('add_comic.html')
-    
-    return render_template('add_comic.html')
+    return render_add('one')
+
 
 @app.route('/add-multiple', methods=['GET', 'POST'])
 def add_multiple_comics():
-    """Add multiple comics at once"""
-    if request.method == 'POST':
-        # Get the number of comics to process
-        comic_count = 0
-        comics_data = []
-        
-        # Process form data - look for comic entries
-        i = 0
-        while True:
-            title = request.form.get(f'title_{i}', '').strip()
-            volume = request.form.get(f'volume_{i}', '').strip()
-            writer = request.form.get(f'writer_{i}', '').strip()
-            artist = request.form.get(f'artist_{i}', '').strip()
-            
-            # If no title for this index, we've reached the end
-            if not title:
-                break
-                
-            # Only add if all fields are filled
-            if all([title, volume, writer, artist]):
-                comics_data.append({
-                    'title': title,
-                    'volume': volume,
-                    'writer': writer,
-                    'artist': artist
-                })
-            i += 1
-        
-        if not comics_data:
-            flash('Please fill in at least one complete comic entry!', 'error')
-            return render_template('add_multiple_comics.html')
-        
-        try:
-            # Add all comics
-            added_comics = comic_service.add_multiple_comics(comics_data)
-            
-            if added_comics:
-                flash(f'Successfully added {len(added_comics)} comics!', 'success')
-                return redirect(url_for('index'))
-            else:
-                flash('No comics were added. Please check your entries.', 'error')
-        except ValueError as e:
-            flash(str(e), 'error')
-            return render_template('add_multiple_comics.html')
-    
-    return render_template('add_multiple_comics.html')
+    """Add several comics at once from numbered rows of fields"""
+    if request.method == 'GET':
+        return render_add('several')
+
+    numbers = sorted(int(key[6:]) for key in request.form if key.startswith('title_') and key[6:].isdigit())
+    rows = [{name: request.form.get(f'{name}_{n}', '').strip() for name in ADD_FIELDS} for n in numbers]
+    rows = [row for row in rows if any(row.values())]
+    if not rows:
+        flash('Fill in at least one comic.', 'error')
+        return render_add('several')
+    unfinished = [str(i) for i, row in enumerate(rows, start=1) if not is_complete(row)]
+    if unfinished:
+        flash(f'Title, volume, writer and artist are all needed. Check comic {", ".join(unfinished)}.', 'error')
+        return render_add('several', rows)
+    try:
+        added = comic_service.add_multiple_comics(rows)
+    except ValueError as e:
+        flash(str(e), 'error')
+        return render_add('several', rows)
+    return added_response(f'Added {len(added)} comic{"" if len(added) == 1 else "s"}.')
+
 
 @app.route('/add-json', methods=['GET', 'POST'])
 def add_json_comics():
     """Add comics from a pasted JSON payload"""
     if request.method == 'POST':
         payload = request.form.get('json_payload', '').strip()
-
-        if not payload:
-            flash('JSON payload is required!', 'error')
-            return render_template('add_json_comics.html')
-
         try:
-            added_comics = comic_service.add_comics_from_json_payload(payload)
-
-            if added_comics:
-                flash(f'Successfully added {len(added_comics)} comics from JSON!', 'success')
-                return redirect(url_for('index'))
-            else:
-                flash('No comics were added. Please check your JSON entries.', 'error')
+            if not payload:
+                raise ValueError('Paste some JSON to import.')
+            added = comic_service.add_comics_from_json_payload(payload)
+            return added_response(f'Added {len(added)} comic{"" if len(added) == 1 else "s"} from JSON.')
         except ValueError as e:
             flash(str(e), 'error')
-            return render_template('add_json_comics.html')
+    return render_add('json')
 
-    return render_template('add_json_comics.html')
 
-@app.route('/edit/<int:comic_id>', methods=['GET', 'POST'])
+@app.route('/edit/<int:comic_id>')
 def edit_comic(comic_id):
-    """Edit an existing comic"""
-    comic = comic_service.get_comic_by_id(comic_id)
-    if not comic:
+    """Editing happens in the library's side panel; this keeps old links working"""
+    if not comic_service.get_comic_by_id(comic_id):
         flash('Comic not found!', 'error')
         return redirect(url_for('index'))
-    
-    if request.method == 'POST':
-        title = request.form.get('title', '').strip()
-        volume = request.form.get('volume', '').strip()
-        writer = request.form.get('writer', '').strip()
-        artist = request.form.get('artist', '').strip()
-        volume_title = request.form.get('volume_title', '').strip()
-        price_text = request.form.get('price', '').strip()
-        original_price = request.form.get('original_price', '').strip()
-        
-        if not all([title, volume, writer, artist]):
-            flash('All fields are required!', 'error')
-            return render_edit_comic(comic)
-
-        if price_text and price_text != original_price and parse_amount(price_text) is None:
-            flash('Value must be a number of 0 or more.', 'error')
-            return render_edit_comic(comic)
-        
-        try:
-            updated_comic = comic_service.update_comic(comic_id, title, volume, writer, artist, volume_title)
-            if updated_comic and price_text != original_price:
-                if price_text:
-                    comic_price_service.set_manual(comic_id, price_text)
-                else:
-                    comic_price_service.remove(comic_id)
-            if updated_comic:
-                flash(f'Comic "{title}" updated successfully!', 'success')
-            else:
-                flash('Error updating comic!', 'error')
-        except ValueError as e:
-            flash(str(e), 'error')
-            return render_edit_comic(comic)
-        
-        return redirect(url_for('index'))
-    
-    return render_edit_comic(comic)
-
-
-def render_edit_comic(comic):
-    price = comic_price_service.get(comic.id)
-    return render_template('edit_comic.html', comic=comic, price=price)
+    return redirect(url_for('index', comic=comic_id, edit=1))
 
 @app.route('/delete/<int:comic_id>')
 def delete_comic(comic_id):
     """Delete a comic"""
     comic = comic_service.get_comic_by_id(comic_id)
     if comic:
-        if comic_service.delete_comic(comic_id):
-            comic_price_service.remove(comic_id)
+        if remove_comic(comic_id):
             flash(f'Comic "{comic.title}" deleted successfully!', 'success')
         else:
             flash('Error deleting comic!', 'error')
@@ -344,18 +289,11 @@ def delete_comic(comic_id):
 
 @app.route('/search')
 def search():
-    """Search comics"""
+    """Library page opened with a search already applied"""
     query = request.args.get('q', '').strip()
-    sort_by = request.args.get('sort', 'title')  # Default sort by title
-    sort_order = request.args.get('order', 'asc')  # Default ascending order
-    page = int(request.args.get('page', 1))  # Default to page 1
-    view_mode = request.args.get('view', 'grid')
-    
-    if query:
-        comics = comic_service.search_comics(query)
-        return render_comic_collection(comics, sort_by, sort_order, page, search_query=query, view_mode=view_mode)
-    else:
+    if not query:
         return redirect(url_for('index'))
+    return render_library(search_query=query)
 
 # API endpoints for potential future use
 @app.route('/api/comics')
@@ -385,6 +323,31 @@ def api_get_comic(comic_id):
             'artist': comic.artist
         })
     return jsonify({'error': 'Comic not found'}), 404
+
+
+@app.route('/api/comics/<int:comic_id>', methods=['PUT'])
+def api_update_comic(comic_id):
+    """API endpoint to edit a comic's details"""
+    if not comic_service.get_comic_by_id(comic_id):
+        return comic_not_found_response()
+    payload = request.get_json(silent=True) or {}
+    fields = {name: str(payload.get(name) or '').strip()
+              for name in ('title', 'volume', 'writer', 'artist', 'volume_title')}
+    if not all(fields[name] for name in ('title', 'volume', 'writer', 'artist')):
+        return jsonify({'error': 'Title, volume, writer and artist are all needed.'}), 400
+    try:
+        comic = comic_service.update_comic(comic_id, **fields)
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
+    return jsonify(card_for(comic))
+
+
+@app.route('/api/comics/<int:comic_id>', methods=['DELETE'])
+def api_delete_comic(comic_id):
+    """API endpoint to delete a comic"""
+    if not remove_comic(comic_id):
+        return comic_not_found_response()
+    return jsonify({'comic_id': comic_id, 'removed': True})
 
 
 @app.route('/api/comics/<int:comic_id>/image')
@@ -543,12 +506,15 @@ def api_search_suggestions():
     
     results = comic_service.search_comics(query)
     
-    # Return unique suggestions from title, writer, and artist
+    # Return unique suggestions from title, writer, artist, and matching volume names
     suggestions = set()
     for comic in results:
         suggestions.add(comic.title)
         suggestions.add(comic.writer)
         suggestions.add(comic.artist)
+        for name in (comic.volume, comic.volume_title):
+            if name and query.lower() in name.lower():
+                suggestions.add(name.strip())
     
     # Return sorted suggestions (limit to 10)
     return jsonify(sorted(list(suggestions))[:10])
